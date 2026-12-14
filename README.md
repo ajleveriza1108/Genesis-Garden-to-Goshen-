@@ -1,14 +1,14 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.5.1 has two books: all of Genesis, chapters 1 to 50, in 83 children's stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.7.1 has two books: all of Genesis, chapters 1 to 50, in 83 children's stories, and 38 parables of Jesus, with every story unlocked.
 
 ## Build
-Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.5.1.aab` (for Google Play) and `dist/TreasureRoadBible-1.5.1.apk` (to try on a phone), signed with your upload key.
+Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.7.1.aab` (for Google Play) and `dist/TreasureRoadBible-1.7.1.apk` (to try on a phone), signed with your upload key.
 
 The upload key is kept outside this folder, in `D:\Android Project\Garden-Signing`. Back it up with its password. Never upload it anywhere public.
 
 ## Pictures
-Put the 63 felt board pictures in `art/` (names like `1.1-6.png`), or drag the Canva ZIP onto `BUILD.bat`.
+Drag the Canva ZIP files onto `BUILD.bat` (keep their names), or put pictures in `art/` yourself (names like `1.1-6.png` or `25.1-1.png`).
 
 ## Google Play
 See the `play/` folder.
@@ -31,6 +31,21 @@ New name (Treasure Road Bible), new icon, app ID `com.ajleveriza.treasureroad`, 
 Second book: The Parables of Jesus (38 parables in 8 groups), with all the story activities, a map, 39 weekly lessons and 10 DVBS days. Buttons on Home, Map, Games and both planners switch between the books.
 
 The words of Jesus are in red. The KJV file used to build the text does not mark them, so they were marked verse by verse; narration stays black. Genesis has none, except two verses quoted under "Points to Jesus" in the lesson plans (Matthew 24:37 and John 1:51).
+
+## 1.7.1
+
+- Six Genesis pictures repainted to match the Bible text: 2.2-1, 2.4-2, 3.2-1, 3.5-2, 5.1-3 and 5.4-3.
+- The builder moves the old copies to `art_old` and takes the new ones from a fresh Genesis download.
+
+## 1.7.0
+
+- Every parable is now told to the end: 22 new pages with felt pictures (136 parable pages).
+- BUILD.bat takes four Canva ZIP files: Genesis and Treasure Road Parables 1, 2 and 3. Keep their names. Pages 27.2-1 and 27.2-2 are now in Parables 3.
+
+## 1.6.0
+
+- Felt board pictures for the Parables of Jesus: all 114 pages. Save pages 27.2-1 and 27.2-2 into `art/` under those names.
+- BUILD.bat takes three Canva ZIP files: Genesis, Treasure Road Parables 1 and Treasure Road Parables 2. Keep their names.
 
 ## 1.5.1
 

@@ -461,7 +461,7 @@ public class MainActivity extends Activity {
         cont.setGravity(Gravity.CENTER_VERTICAL);
         cont.setPadding(dp(10), dp(10), dp(12), dp(12));
         int face = face(next);
-        cont.addView(ArtView.scene(this, next.pages[face].art, next.no + "-" + (face + 1), 800),
+        cont.addView(ArtView.scene(this, next.pages[face].art, next.pages[face].pic, 800),
                 new LinearLayout.LayoutParams(dp(shot), dp(shot * 3 / 4)));
         LinearLayout words = Ui.column(this);
         words.setPadding(dp(12), 0, 0, 0);
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
         note(col, "Parables to teach with care", "The Unjust Steward: Jesus praised wise planning, never cheating.\n\n"
                 + "The Wicked Husbandmen and The Marriage Feast speak of judgment. Teach them with God's patience and invitation.\n\n"
                 + "The Rich Man and Lazarus: best for ages 10 to 15. Some teachers hold it is a true account, since Jesus names Lazarus.");
-        note(col, "About", "Treasure Road Bible\nVersion 1.5.1\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
+        note(col, "About", "Treasure Road Bible\nVersion 1.6.0\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
                 + "The verses left out for children are in this Grown-ups corner, so the whole book is here.\n\n"
                 + "The Parables of Jesus\n" + shelf(1).size() + " parables. The words of Jesus are printed in red.\n\n"
                 + "Scripture: King James Version.\nStory words are written simply for children. Always read the Bible passage too.\n\n"
@@ -939,7 +939,7 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER_VERTICAL);
         c.setPadding(dp(10), dp(10), dp(12), dp(10));
         int face = face(s);
-        c.addView(ArtView.scene(this, s.pages[face].art, s.no + "-" + (face + 1), 300), new LinearLayout.LayoutParams(dp(tablet() ? 160 : 104), dp(tablet() ? 120 : 78)));
+        c.addView(ArtView.scene(this, s.pages[face].art, s.pages[face].pic, 300), new LinearLayout.LayoutParams(dp(tablet() ? 160 : 104), dp(tablet() ? 120 : 78)));
         LinearLayout t = Ui.column(this);
         t.setPadding(dp(12), 0, 0, 0);
         t.addView(Ui.heading(this, s.title, 18));
@@ -961,9 +961,9 @@ public class MainActivity extends Activity {
     /** The page shown for a story: the busiest one, or any page that already has a painted picture. */
     private int face(Data.Story s) {
         int best = busiest(s);
-        if (Data.picture(this, s.no + "-" + (best + 1), 300) != null) return best;
+        if (Data.picture(this, s.pages[best].pic, 300) != null) return best;
         for (int i = 0; i < s.pages.length; i++)
-            if (Data.picture(this, s.no + "-" + (i + 1), 300) != null) return i;
+            if (Data.picture(this, s.pages[i].pic, 300) != null) return i;
         return best;
     }
 
@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
         LinearLayout col = scroll(screen(s.title, s.where + (s.age.isEmpty() ? "" : "  •  ages " + s.age), JourneyView.colour(s.stop())));
         reflow = true;
         int cover = face(s);
-        col.addView(ArtView.scene(this, s.pages[cover].art, s.no + "-" + (cover + 1), 1200), Ui.wide(this, 8));
+        col.addView(ArtView.scene(this, s.pages[cover].art, s.pages[cover].pic, 1200), Ui.wide(this, 8));
         LinearLayout lesson = card(col, 12);
         lesson.addView(Ui.text(this, "The lesson", 13, Ui.SOFT));
         TextView t = Ui.heading(this, s.lesson, 20);
@@ -1031,7 +1031,7 @@ public class MainActivity extends Activity {
         final boolean end = readPage >= s.pages.length;
         final int shown = end ? busiest(s) : readPage;
         LinearLayout body = screen(s.title, end ? "The lesson" : "Page " + (readPage + 1) + " of " + s.pages.length, JourneyView.colour(s.stop()));
-        LinearLayout side = split(body, ArtView.scene(this, s.pages[shown].art, s.no + "-" + (shown + 1), 1600));
+        LinearLayout side = split(body, ArtView.scene(this, s.pages[shown].art, s.pages[shown].pic, 1600));
         final CharSequence text = end ? quoted(s.lesson + "\n\n", s.kjv, s.red, "\n" + s.vref + " (KJV)") : s.pages[readPage].text;
         TextView t = Ui.text(this, "", tablet() ? 24 : 19, Ui.NAVY);
         words(t, text, s.book());
@@ -1128,7 +1128,7 @@ public class MainActivity extends Activity {
     /** The story's main picture as a bitmap: the painted one if it is there, else the drawn one. */
     private Bitmap storyPicture(Data.Story s) {
         int cover = face(s);
-        Bitmap b = Data.picture(this, s.no + "-" + (cover + 1), 1200);
+        Bitmap b = Data.picture(this, s.pages[cover].pic, 1200);
         if (b != null) return b;
         b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888);
         Art.scene(new CanvasPen(new Canvas(b), 0, 0, 1200 / Art.W), s.pages[cover].art, false);
@@ -1191,7 +1191,7 @@ public class MainActivity extends Activity {
             final int at = pick[i];
             final LinearLayout c = card(col, 8);
             c.setOrientation(LinearLayout.HORIZONTAL);
-            c.addView(ArtView.scene(this, s.pages[page.get(at)].art, s.no + "-" + (page.get(at) + 1), 300), new LinearLayout.LayoutParams(dp(96), dp(72)));
+            c.addView(ArtView.scene(this, s.pages[page.get(at)].art, s.pages[page.get(at)].pic, 300), new LinearLayout.LayoutParams(dp(96), dp(72)));
             final TextView t = Ui.text(this, text.get(at), 17, Ui.NAVY);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             lp.leftMargin = dp(12);

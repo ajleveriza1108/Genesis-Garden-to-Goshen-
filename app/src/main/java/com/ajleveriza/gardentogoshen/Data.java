@@ -18,7 +18,8 @@ import java.util.Map;
 
 /** Stories from assets/stories.json and the painted pictures in assets/art. */
 final class Data {
-    static final class Page { String text, art; }
+    static final class Page {
+        public String pic; String text, art; }
     static final class Question { String q, ref, where; String[] answers; }
     static final class Story {
         String no, title, ref, where, lesson, age, vref, kjv, blank, trace;
@@ -150,6 +151,7 @@ final class Data {
                     s.pages[k] = new Page();
                     s.pages[k].text = p.getJSONObject(k).getString("t");
                     s.pages[k].art = p.getJSONObject(k).getString("art");
+                    s.pages[k].pic = s.no + "-" + p.getJSONObject(k).optInt("pic", k + 1);
                 }
                 JSONArray q = o.getJSONArray("quiz");
                 s.quiz = new Question[q.length()];
