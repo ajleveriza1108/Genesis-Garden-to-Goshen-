@@ -1,0 +1,14 @@
+.gradle/
+build/
+*/build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+*.p12
+_backup*/
+_build-log.txt
+# copies made by BUILD.bat from the art folder
+app/src/main/assets/art/
+dist/
+art/*.zip
