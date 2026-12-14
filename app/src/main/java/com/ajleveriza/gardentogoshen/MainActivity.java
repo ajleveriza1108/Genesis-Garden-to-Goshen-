@@ -343,7 +343,7 @@ public class MainActivity extends Activity {
         LinearLayout col = scroll(screen("About", null, Ui.SKY));
         LinearLayout c = card(col, 8);
         c.addView(Ui.heading(this, "Genesis: Garden to Goshen", 20));
-        c.addView(Ui.text(this, "Test version 0.1: Beginnings (Genesis 1–11).\n\n"
+        c.addView(Ui.text(this, "Test version 0.2.1: Beginnings (Genesis 1–11).\n\n"
                 + "Scripture: King James Version.\n\n"
                 + "Story words are written simply for children. Always read the Bible passage too.\n\n"
                 + "Fonts: Baloo 2 and Nunito (SIL Open Font License).\n\n"

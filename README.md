@@ -1,6 +1,6 @@
 # Genesis: Garden to Goshen
 
-A Bible story app for children (King James Version). Test version 0.2 holds Beginnings, Genesis 1 to 11.
+A Bible story app for children (King James Version). Test version 0.2.1 holds Beginnings, Genesis 1 to 11.
 
 ## Build
 
