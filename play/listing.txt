@@ -1,15 +1,19 @@
 GOOGLE PLAY STORE LISTING  (copy each part into Play Console)
 
 APP NAME (30 max)
-Genesis: Garden to Goshen
+Treasure Road Bible
 
 SHORT DESCRIPTION (80 max)
-KJV Genesis Bible stories for children: read, play, draw and keep a journal.
+KJV Genesis and parable stories for children: read, play, draw and journal.
 
 FULL DESCRIPTION
-Walk through Genesis, one story at a time.
+Walk the Treasure Road, one Bible story at a time.
+Two books, made for children and for Sunday School and Vacation Bible School:
 
-Part 1, Beginnings (Genesis 1 to 11), has 23 Bible stories with felt board pictures, made for children and for Sunday School and Vacation Bible School.
+* Genesis: Garden to Goshen: 83 Bible stories with colourful pictures, from Creation to Joseph
+* The Parables of Jesus: 38 stories Jesus told
+
+The words of Jesus are printed in red.
 
 In every story:
 * Read the story in simple words
@@ -23,7 +27,7 @@ Tap an underlined word to see how to say it and what it means.
 
 No ads. No sign-in. No internet needed.
 
-This version covers Genesis 1 to 11. More of Genesis is planned for later updates.
+Covers Genesis chapters 1 to 50 and 38 parables from the Gospels.
 
 OTHER ANSWERS PLAY CONSOLE WILL ASK
 App or game: App

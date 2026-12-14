@@ -10,11 +10,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = 'com.ajleveriza.gardentogoshen'
+        applicationId = 'com.ajleveriza.treasureroad'
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = '1.0.0'
+        versionCode = 11
+        versionName = '1.5.1'
     }
 
     signingConfigs {

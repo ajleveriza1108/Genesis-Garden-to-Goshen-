@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.Bundle;
@@ -36,28 +37,37 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** All screens. A screen is a method that rebuilds the view; Back returns to the one before. */
 public class MainActivity extends Activity {
-    private static final String[] ACTIVITIES = {"read", "color", "trace", "maze", "match", "words", "verse", "quiz", "journal"};
-    private static final String[] LABELS = {"Read the Story", "Color It", "Trace It", "Maze", "Match It", "Word Search", "Fill in the Verse", "Quiz", "My Journal"};
-    private static final int[] COLOURS = {Ui.SUN, Ui.CORAL, Ui.SKY, Ui.LEAF, Ui.BERRY, Ui.GRAPE, Ui.SUN, Ui.SKY, Ui.LEAF};
-    private static final String[] PICTURES = {"scroll", "fruit", "star", "tree", "heart", "leaf", "dove", "sun", "rainbow"};
-    private static final String[] STICKERS = {"star", "heart", "dove", "rainbow", "lion", "tree", "sun", "moon", "cloud", "ark", "sheep", "camel", "fish", "bird", "altar", "tent", "coat", "grapes"};
+    private static final String[] ACTIVITIES = {"read", "color", "felt", "trace", "maze", "match", "jigsaw", "words", "order", "verse", "scramble", "quiz", "journal"};
+    private static final String[] LABELS = {"Read the Story", "Color It", "Felt Board", "Trace It", "Maze", "Match It", "Jigsaw", "Word Search", "Story Order", "Fill in the Verse", "Verse Scramble", "Quiz", "My Journal"};
+    private static final int[] COLOURS = {Ui.SUN, Ui.CORAL, Ui.LEAF, Ui.SKY, Ui.LEAF, Ui.BERRY, Ui.CORAL, Ui.GRAPE, Ui.SKY, Ui.SUN, Ui.BERRY, Ui.SKY, Ui.LEAF};
+    private static final String[] PICTURES = {"scroll", "fruit", "man", "star", "tree", "heart", "ark", "leaf", "ladder", "dove", "bird", "sun", "rainbow"};
+    private static final String[] STICKERS = {"star", "heart", "dove", "rainbow", "lion", "tree", "sun", "moon", "cloud", "ark", "sheep", "camel", "fish", "bird", "altar", "tent", "coat", "grapes", "coin", "pearl", "lamp", "goat", "boat", "crown"};
     private static final String COVER = "day; rainbow 50 54 46; cloud 8 54 12; cloud 92 54 12; ground; tree 10 42 14; ark 50 50 30; giraffe 86 48 15; lion 72 64 9; sheep 24 66 8; dove 74 18 7";
+    private static final String COVER_PARABLES = "day; sun 87 11 7; cloud 20 11 12; hill 76 62 46; ground; path; wheat 9 55 11; wheat 21 57 10; house 52 44 14; rock 52 61 16; sheep 72 63 8; lamp 34 62 6; chest 89 61 8";
+    /** The words of Jesus are printed in red. */
+    private static final int JESUS = 0xFFC3121D;
 
     private Data data;
     private SharedPreferences prefs;
     private FrameLayout root;
     private final ArrayList<Runnable> stack = new ArrayList<>();
     private boolean reflow;
-    private int homeScroll;
-    private ScrollView homeView;
+    private final int[] tabScroll = new int[4];
+    private int tabShown;
+    private ScrollView tabView;
+    private final Random random = new Random();
     private int readPage;
 
     @Override protected void onCreate(Bundle saved) {
@@ -104,33 +114,33 @@ public class MainActivity extends Activity {
     }
 
     private void go(Runnable screen) {
-        if (homeView != null) {   // remember where the map was scrolled
-            homeScroll = homeView.getScrollY();
-            homeView = null;
-        }
+        saveScroll();
         stack.add(screen);
         screen.run();
     }
 
     private void back() {
+        saveScroll();
         if (stack.size() > 1) stack.remove(stack.size() - 1);
         stack.get(stack.size() - 1).run();
     }
 
     // ---------- hard words ----------
     /** Underlines the hard words. Tapping one shows how to say it and what it means, so the child can read it. */
-    private void words(TextView view, CharSequence text) {
+    private void words(TextView view, CharSequence text, int shelf) {
         SpannableString s = new SpannableString(text);
         Matcher m = Pattern.compile("[A-Za-z]+(?:['’][a-z]+)?").matcher(text);
         while (m.find()) {
             final String word = m.group();
-            final String[] meaning = data.glossary.get(word.toLowerCase(Locale.US));
+            final String[] meaning = (shelf == 0 ? data.glossary : data.parableGlossary).get(word.toLowerCase(Locale.US));
             if (meaning == null) continue;
+            final boolean red = s.getSpans(m.start(), m.end(), ForegroundColorSpan.class).length > 0
+                    && s.getSpans(m.start(), m.end(), ForegroundColorSpan.class)[0].getForegroundColor() == JESUS;
             s.setSpan(new ClickableSpan() {
                 @Override public void onClick(View v) { explain(word, meaning); }
 
                 @Override public void updateDrawState(TextPaint p) {
-                    p.setColor(0xFF1565A8);
+                    p.setColor(red ? JESUS : 0xFF1565A8);
                     p.setUnderlineText(true);
                 }
             }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -148,6 +158,66 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** The text with the characters from..to in red. */
+    private static SpannableStringBuilder red(CharSequence text, int from, int to) {
+        SpannableStringBuilder b = new SpannableStringBuilder(text);
+        if (to > from) b.setSpan(new ForegroundColorSpan(JESUS), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
+    }
+
+    /** A whole verse, red when Jesus is the one speaking. */
+    private static CharSequence said(String verse, boolean jesus) {
+        return jesus ? red(verse, 0, verse.length()) : verse;
+    }
+
+    /** “verse” then its reference; only the quoted words turn red. */
+    private static SpannableStringBuilder quoted(String before, String verse, boolean jesus, String after) {
+        String all = before + "“" + verse + "”" + after;
+        int from = before.length() + 1;
+        return red(all, from, jesus ? from + verse.length() : from);
+    }
+
+    // ---------- the two books ----------
+    private static final String[] BOOKS = {"Genesis", "Parables of Jesus"};
+    private static final String[][] PARTS = {{"Beginnings", "Abraham", "Jacob", "Joseph"},
+            {"Seeds and Treasure", "Lost and Found", "Love and Mercy", "Prayer", "Wise Living", "God Invites", "Be Ready", "Older Children"}};
+    private static final String[][] PART_LINES = {{"Creation to Babel", "God's promise", "God is with you", "God meant it for good"},
+            {"God's kingdom grows", "God looks for us", "Be kind and forgive", "Come to God humbly", "Choose what is right", "Come to the feast", "Watch for Jesus", "Ages 10 to 15"}};
+    private static final String[][] PART_ICONS = {{"rainbow", "tent", "sheep", "manycoat"},
+            {"chest", "sheep", "heart", "temple", "house", "table", "lamp", "scroll"}};
+    private static final int[][] PART_STOPS = {{0, 6, 14, 18, 24}, {24, 25, 26, 27, 28, 29, 30, 31, 32}};
+
+    private int book() { return prefs.getInt("book", 0); }
+
+    private static String lastKey(int shelf) { return shelf == 0 ? "last" : "last_parables"; }
+
+    private List<Data.Story> shelf(int shelf) {
+        List<Data.Story> list = new ArrayList<>();
+        for (Data.Story s : data.stories) if (s.book() == shelf) list.add(s);
+        return list;
+    }
+
+    /** Two buttons that choose which book is showing. key is the setting that remembers the choice. */
+    private void bookSwitch(LinearLayout col, final String key) {
+        LinearLayout row = Ui.row(this);
+        final int on = prefs.getInt(key, 0);
+        for (int i = 0; i < BOOKS.length; i++) {
+            final int pick = i;
+            Button b = Ui.button(this, BOOKS[i], on == i ? Ui.SUN : Ui.WHITE, v -> {
+                if (prefs.getInt(key, 0) == pick) return;
+                prefs.edit().putInt(key, pick).apply();
+                quarter = -1;
+                tabView = null;
+                java.util.Arrays.fill(tabScroll, 0);
+                again();
+            });
+            b.setTextSize(15);
+            b.setSelected(on == i);
+            row.addView(b, Ui.share(this, 4));
+        }
+        col.addView(row, Ui.wide(this, 6));
+    }
+
     // ---------- layout helpers ----------
     private int dp(float v) { return Ui.dp(this, v); }
 
@@ -156,6 +226,7 @@ public class MainActivity extends Activity {
     /** Header with a back button; returns the area below it. */
     private LinearLayout screen(String title, String subtitle, int accent) {
         reflow = false;
+        saveScroll();
         root.removeAllViews();
         LinearLayout page = Ui.column(this);
         LinearLayout bar = Ui.row(this);
@@ -242,92 +313,642 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         box.addView(t, Ui.wide(this, 8));
         new AlertDialog.Builder(this).setView(box)
-                .setPositiveButton("More activities", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Keep going", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) { back(); }
                 })
                 .setNegativeButton("Stay here", null).show();
     }
 
-    // ---------- home ----------
-    private void home() {
+    // ---------- the four main screens: Home, Map, Games, My Journal ----------
+    private static final String[] TABS = {"Home", "Map", "Games", "Journal"};
+    private static final String[] TAB_ICONS = {"sun", "tree", "star", "scroll"};
+    private static final String[] GAMES = {"felt", "scramble", "jigsaw", "order", "maze", "match", "words", "quiz", "verse", "trace", "color"};
+
+    private void saveScroll() {
+        if (tabView != null) tabScroll[tabShown] = tabView.getScrollY();
+        tabView = null;
+    }
+
+    private void openTab(int tab) {
+        saveScroll();
+        stack.clear();
+        stack.add(this::home);
+        if (tab == 1) stack.add(this::map);
+        if (tab == 2) stack.add(this::games);
+        if (tab == 3) stack.add(this::journalBook);
+        stack.get(stack.size() - 1).run();
+    }
+
+    /** A main screen: sky header, scrolling middle, and the four big buttons at the bottom. */
+    private LinearLayout tabScreen(final int tab, String small, String title) {
+        saveScroll();
         reflow = true;
-        if (homeView != null) homeScroll = homeView.getScrollY();
         root.removeAllViews();
+        LinearLayout page = Ui.column(this);
+        LinearLayout bar = Ui.row(this);
+        float r = dp(28);
+        android.graphics.drawable.GradientDrawable sky = Ui.gradient(0xFF9FD8F5, Ui.SKY, 0);
+        sky.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        bar.setBackground(sky);
+        bar.setElevation(dp(4));
+        bar.setPadding(dp(18), dp(10), dp(12), dp(14));
+        LinearLayout names = Ui.column(this);
+        names.addView(Ui.text(this, small, 14, Ui.NAVY));
+        names.addView(Ui.heading(this, title, tablet() ? 28 : 20));
+        bar.addView(names, Ui.share(this, 0));
+        if (tab == 0) {
+            Button adults = Ui.button(this, "Grown-ups", Ui.WHITE, v -> gate());
+            adults.setTextSize(13);
+            adults.setMinHeight(dp(48));
+            adults.setMinimumHeight(dp(48));
+            bar.addView(adults);
+        }
+        page.addView(bar, Ui.wide(this, 0));
+
         final ScrollView sv = new ScrollView(this);
-        LinearLayout col = Ui.column(this);
-        col.setPadding(dp(12), dp(10), dp(12), dp(24));
-        LinearLayout hero = card(col, 0);
-        hero.setBackground(Ui.gradient(0xFFFFFFFF, 0xFFDDF1FF, dp(26)));
-        String banner = Data.picture(this, "cover", 1200) != null ? "cover" : "1.1-6";
-        ArtView cover = ArtView.scene(this, COVER, banner, 1200);
-        int artHeight = dp(tablet() ? 300 : 210);
-        hero.addView(cover, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, artHeight));
-        TextView name = Ui.heading(this, "Genesis: Garden to Goshen", tablet() ? 34 : 27);
-        name.setGravity(Gravity.CENTER);
-        hero.addView(name, Ui.wide(this, 10));
-        TextView sub = Ui.text(this, "Part 1: Beginnings. Walk through Genesis, one story at a time.", 15, Ui.SOFT);
-        sub.setGravity(Gravity.CENTER);
-        hero.addView(sub, Ui.wide(this, 2));
-        LinearLayout buttons = Ui.row(this);
-        buttons.addView(Ui.button(this, "My Journal", Ui.SUN, v -> go(this::journalBook)), Ui.share(this, 4));
-        buttons.addView(Ui.button(this, "About", Ui.SKY, v -> go(this::about)), Ui.share(this, 4));
-        col.addView(buttons, Ui.wide(this, 8));
-
-        float[] progress = new float[JourneyView.OPEN];
-        int[] total = new int[JourneyView.OPEN], complete = new int[JourneyView.OPEN];
-        for (Data.Story s : data.stories) {
-            total[s.stop()]++;
-            if (count(s) == ACTIVITIES.length) complete[s.stop()]++;
-        }
-        for (int i = 0; i < progress.length; i++) progress[i] = total[i] == 0 ? 0 : complete[i] / (float) total[i];
-        col.addView(new JourneyView(this, progress, n -> {
-            if (n >= JourneyView.OPEN) {
-                Toast.makeText(this, JourneyView.NAMES[n] + " comes in a future update.", Toast.LENGTH_SHORT).show();
-                return;
+        FrameLayout holder = new FrameLayout(this);
+        LinearLayout col = new LinearLayout(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                if (MeasureSpec.getSize(wSpec) > dp(960)) wSpec = MeasureSpec.makeMeasureSpec(dp(960), MeasureSpec.EXACTLY);
+                super.onMeasure(wSpec, hSpec);
             }
-            go(() -> stop(n));
-        }), Ui.wide(this, 8));
-        sv.addView(col);
-        root.addView(sv);
-        homeView = sv;
-        sv.post(new Runnable() {
-            @Override public void run() { sv.scrollTo(0, homeScroll); }
-        });
-    }
+        };
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(6), dp(12), dp(20));
+        holder.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        sv.addView(holder);
+        page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-    private void about() {
-        LinearLayout col = scroll(screen("About", null, Ui.SKY));
-        LinearLayout c = card(col, 8);
-        c.addView(Ui.heading(this, "Genesis: Garden to Goshen", 20));
-        c.addView(Ui.text(this, "Version 1.0.0\nPart 1: Beginnings (Genesis 1–11).\n\n"
-                + "Scripture: King James Version.\n\n"
-                + "Story words are written simply for children. Always read the Bible passage too.\n\n"
-                + "Privacy: this app collects no data, has no ads and has no internet permission. Progress, drawings and writing stay on this device. "
-                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).", 16, Ui.NAVY), Ui.wide(this, 8));
-    }
-
-    // ---------- stop and story ----------
-    private void stop(final int stop) {
-        LinearLayout col = scroll(screen(JourneyView.NAMES[stop], "Stop " + (stop + 1) + " of 24", JourneyView.colour(stop)));
-        reflow = true;
-        for (final Data.Story s : data.stories) {
-            if (s.stop() != stop) continue;
-            LinearLayout c = card(col, 12);
-            c.setOrientation(LinearLayout.HORIZONTAL);
-            c.setGravity(Gravity.CENTER_VERTICAL);
-            c.setPadding(dp(10), dp(10), dp(12), dp(10));
-            int face = face(s);
-            c.addView(ArtView.scene(this, s.pages[face].art, s.no + "-" + (face + 1), 300), new LinearLayout.LayoutParams(dp(tablet() ? 160 : 104), dp(tablet() ? 120 : 78)));
-            LinearLayout t = Ui.column(this);
-            t.setPadding(dp(12), 0, 0, 0);
-            t.addView(Ui.heading(this, s.title, 18));
-            t.addView(Ui.text(this, "Genesis " + s.ref + (s.age.isEmpty() ? "" : "  •  ages " + s.age), 13, Ui.SOFT));
-            t.addView(Ui.text(this, count(s) + " of " + ACTIVITIES.length + " done", 13, count(s) == ACTIVITIES.length ? 0xFF2F7D46 : Ui.SOFT));
-            c.addView(t, Ui.share(this, 0));
-            c.setClickable(true);
-            c.setFocusable(true);
-            c.setOnClickListener(v -> go(() -> hub(s)));
+        LinearLayout nav = Ui.row(this);
+        nav.setBackgroundColor(Ui.WHITE);
+        nav.setElevation(dp(8));
+        nav.setPadding(dp(6), dp(6), dp(6), dp(6));
+        for (int i = 0; i < TABS.length; i++) {
+            final int to = i;
+            LinearLayout item = Ui.column(this);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(0, dp(5), 0, dp(5));
+            if (i == tab) item.setBackground(Ui.round(0xFFDDF1FF, dp(18)));
+            item.addView(ArtView.icon(this, TAB_ICONS[i]), new LinearLayout.LayoutParams(dp(30), dp(30)));
+            TextView label = Ui.heading(this, TABS[i], 13);
+            label.setGravity(Gravity.CENTER);
+            item.addView(label, Ui.wide(this, 0));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setContentDescription(TABS[i]);
+            item.setSelected(i == tab);
+            item.setOnClickListener(v -> openTab(to));
+            nav.addView(item, Ui.share(this, 2));
         }
+        page.addView(nav, Ui.wide(this, 0));
+        root.addView(page);
+
+        tabView = sv;
+        tabShown = tab;
+        sv.post(new Runnable() {
+            @Override public void run() { sv.scrollTo(0, tabScroll[tab]); }
+        });
+        return col;
+    }
+
+    private int at(Data.Story s) {
+        for (int i = 0; i < data.stories.length; i++) if (data.stories[i] == s) return i;
+        return -1;
+    }
+
+    private Data.Story story(String no) {
+        for (Data.Story s : data.stories) if (s.no.equals(no)) return s;
+        return null;
+    }
+
+    /** The story to offer on the home screen: the one last opened, or the next one not yet read. */
+    private Data.Story upNext(int shelf) {
+        List<Data.Story> list = shelf(shelf);
+        Data.Story last = story(prefs.getString(lastKey(shelf), ""));
+        if (last != null && !isDone(last, "read")) return last;
+        int from = last == null ? 0 : list.indexOf(last) + 1;
+        for (int i = 0; i < list.size(); i++) {
+            Data.Story s = list.get((from + i) % list.size());
+            if (!isDone(s, "read")) return s;
+        }
+        return list.get(0);
+    }
+
+    private void home() {
+        LinearLayout col = tabScreen(0, "Hello, friend!", "Treasure Road Bible");
+        bookSwitch(col, "book");
+        final int shelf = book();
+        final List<Data.Story> list = shelf(shelf);
+        int read = 0;
+        for (Data.Story s : list) if (isDone(s, "read")) read++;
+        int left = list.size() - read;
+
+        LinearLayout stars = Ui.card(this);
+        stars.setOrientation(LinearLayout.HORIZONTAL);
+        stars.setGravity(Gravity.CENTER_VERTICAL);
+        stars.setPadding(dp(14), dp(8), dp(14), dp(8));
+        stars.addView(ArtView.icon(this, "star"), new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView count = Ui.heading(this, read + (read == 1 ? " story read" : " stories read"), 17);
+        count.setPadding(dp(8), 0, dp(8), 0);
+        stars.addView(count, Ui.share(this, 0));
+        stars.addView(Ui.text(this, left == 0 ? "You read them all!" : left + " to go", 13, Ui.SOFT));
+
+        final boolean wide = getResources().getConfiguration().screenWidthDp >= 840;
+        final int shot = wide ? 196 : tablet() ? 232 : 136;
+        final Data.Story next = upNext(shelf);
+        LinearLayout cont = Ui.card(this);
+        cont.setOrientation(LinearLayout.HORIZONTAL);
+        cont.setGravity(Gravity.CENTER_VERTICAL);
+        cont.setPadding(dp(10), dp(10), dp(12), dp(12));
+        int face = face(next);
+        cont.addView(ArtView.scene(this, next.pages[face].art, next.no + "-" + (face + 1), 800),
+                new LinearLayout.LayoutParams(dp(shot), dp(shot * 3 / 4)));
+        LinearLayout words = Ui.column(this);
+        words.setPadding(dp(12), 0, 0, 0);
+        String last = prefs.getString(lastKey(shelf), "");
+        words.addView(Ui.text(this, last.isEmpty() ? "Start here" : last.equals(next.no) ? "Keep reading" : "Next story", 13, Ui.SOFT));
+        words.addView(Ui.heading(this, next.title, tablet() ? 22 : 18));
+        words.addView(Ui.text(this, next.where, 13, Ui.SOFT));
+        words.addView(Ui.button(this, "▶ Read", Ui.LEAF, v -> {
+            go(() -> hub(next));
+            open(next, "read");
+        }), Ui.wide(this, 6));
+        cont.addView(words, Ui.share(this, 0));
+        cont.setOnClickListener(v -> go(() -> hub(next)));
+
+        Data.Story today = list.get(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % list.size());
+        LinearLayout verse = Ui.card(this);
+        verse.setBackground(Ui.round(0xFFFFF0C2, dp(22)));
+        verse.addView(Ui.text(this, "Verse for today", 13, Ui.SOFT));
+        TextView todays = Ui.heading(this, today.kjv, 16);
+        todays.setText(said(today.kjv, today.red));
+        verse.addView(todays, Ui.wide(this, 2));
+        verse.addView(Ui.text(this, today.vref + " (KJV)", 13, Ui.SOFT), Ui.wide(this, 2));
+
+        if (wide) {
+            LinearLayout two = Ui.row(this);
+            two.setGravity(Gravity.TOP);
+            two.addView(cont, Ui.share(this, 4));
+            LinearLayout side = Ui.column(this);
+            side.addView(stars, Ui.wide(this, 0));
+            side.addView(verse, Ui.wide(this, 8));
+            two.addView(side, Ui.share(this, 4));
+            col.addView(two, Ui.wide(this, 4));
+        } else {
+            col.addView(stars, Ui.wide(this, 6));
+            col.addView(cont, Ui.wide(this, 8));
+        }
+
+        col.addView(Ui.heading(this, shelf == 0 ? "Choose your adventure" : "Stories Jesus told", 18), Ui.wide(this, 12));
+        int across = tablet() ? 4 : 2;
+        LinearLayout grid = null;
+        for (int i = 0; i < PARTS[shelf].length; i++) {
+            if (i % across == 0) {
+                grid = Ui.row(this);
+                col.addView(grid, Ui.wide(this, 0));
+            }
+            grid.addView(partTile(shelf, i), Ui.share(this, 4));
+        }
+
+        col.addView(Ui.heading(this, "Play a game", 18), Ui.wide(this, 10));
+        LinearLayout row = Ui.row(this);
+        for (int i = 0; i < 4; i++) row.addView(gameTile(GAMES[i], true), Ui.share(this, 3));
+        col.addView(row, Ui.wide(this, 2));
+
+        if (!wide) col.addView(verse, Ui.wide(this, 12));
+    }
+
+    private View partTile(final int shelf, final int part) {
+        int total = 0, read = 0;
+        for (Data.Story s : data.stories) {
+            if (s.stop() < PART_STOPS[shelf][part] || s.stop() >= PART_STOPS[shelf][part + 1]) continue;
+            total++;
+            if (isDone(s, "read")) read++;
+        }
+        final int colour = JourneyView.colour(PART_STOPS[shelf][part]);
+        LinearLayout tile = Ui.column(this);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setBackground(Ui.raised(this, Ui.mix(colour, Ui.WHITE, .62f)));
+        tile.setPadding(dp(8), dp(10), dp(8), dp(14));
+        tile.addView(ArtView.icon(this, PART_ICONS[shelf][part]), new LinearLayout.LayoutParams(dp(58), dp(58)));
+        for (TextView t : new TextView[]{Ui.heading(this, PARTS[shelf][part], 18), Ui.text(this, PART_LINES[shelf][part], 12, Ui.NAVY)}) {
+            t.setGravity(Gravity.CENTER);
+            tile.addView(t, Ui.wide(this, 0));
+        }
+        LinearLayout bar = Ui.row(this);
+        bar.setBackground(Ui.round(Ui.WHITE, dp(4)));
+        View full = new View(this);
+        full.setBackground(Ui.round(Ui.mix(colour, 0xFF000000, .15f), dp(4)));
+        bar.addView(full, new LinearLayout.LayoutParams(0, dp(8), read));
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, dp(8), Math.max(total - read, 0)));
+        tile.addView(bar, Ui.wide(this, 6));
+        TextView done = Ui.text(this, read + " of " + total + " read", 12, Ui.NAVY);
+        done.setGravity(Gravity.CENTER);
+        tile.addView(done, Ui.wide(this, 2));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setOnClickListener(v -> go(() -> part(shelf, part)));
+        return tile;
+    }
+
+    private View gameTile(final String key, boolean small) {
+        int at = 0;
+        for (int i = 0; i < ACTIVITIES.length; i++) if (ACTIVITIES[i].equals(key)) at = i;
+        String label = !small ? LABELS[at] : key.equals("match") ? "Match" : key.equals("words") ? "Words"
+                : key.equals("felt") ? "Felt" : key.equals("scramble") ? "Verses" : key.equals("order") ? "Order" : LABELS[at];
+        LinearLayout tile = Ui.column(this);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(Ui.raised(this, COLOURS[at]));
+        tile.setPadding(dp(4), dp(10), dp(4), dp(14));
+        int size = dp(small ? 40 : 66);
+        tile.addView(ArtView.icon(this, PICTURES[at]), new LinearLayout.LayoutParams(size, size));
+        TextView t = Ui.heading(this, label, small ? 14 : 17);
+        t.setGravity(Gravity.CENTER);
+        tile.addView(t, Ui.wide(this, 4));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setOnClickListener(v -> {
+            List<Data.Story> list = shelf(book());
+            open(list.get(random.nextInt(list.size())), key);
+        });
+        return tile;
+    }
+
+    private void map() {
+        final int shelf = book();
+        LinearLayout col = tabScreen(1, shelf == 0 ? "From the Garden to Goshen" : "Stories Jesus told", "Story Map");
+        bookSwitch(col, "book");
+        String banner = shelf == 1 ? "cover-parables" : Data.picture(this, "cover", 1200) != null ? "cover" : "1.1-6";
+        col.addView(ArtView.scene(this, shelf == 0 ? COVER : COVER_PARABLES, banner, 1200), Ui.wide(this, 8));
+        final int first = PART_STOPS[shelf][0], stops = PART_STOPS[shelf][PARTS[shelf].length] - first;
+        float[] progress = new float[stops];
+        int[] total = new int[stops], read = new int[stops];
+        for (Data.Story s : shelf(shelf)) {
+            total[s.stop() - first]++;
+            if (isDone(s, "read")) read[s.stop() - first]++;
+        }
+        for (int i = 0; i < stops; i++) progress[i] = total[i] == 0 ? 0 : read[i] / (float) total[i];
+        col.addView(new JourneyView(this, progress, first, n -> go(() -> stop(n))), Ui.wide(this, 8));
+    }
+
+    private void games() {
+        LinearLayout col = tabScreen(2, "Each tap picks a story for you", "Games");
+        bookSwitch(col, "book");
+        col.addView(Ui.button(this, "Sword Drill: a class game", Ui.SKY, v -> go(this::swordDrill)), Ui.wide(this, 6));
+        int across = tablet() ? 4 : 2;
+        LinearLayout grid = null;
+        for (int i = 0; i < GAMES.length; i++) {
+            if (i % across == 0) {
+                grid = Ui.row(this);
+                col.addView(grid, Ui.wide(this, i == 0 ? 6 : 0));
+            }
+            grid.addView(gameTile(GAMES[i], false), Ui.share(this, 4));
+        }
+        for (int i = GAMES.length; i % across != 0; i++) grid.addView(new View(this), Ui.share(this, 4));
+    }
+
+    // ---------- grown-ups ----------
+    /** A small sum keeps young children on their own side of the app. */
+    private void gate() {
+        final int a = 12 + random.nextInt(8), b = 6 + random.nextInt(4);
+        final EditText answer = new EditText(this);
+        answer.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        answer.setHint("Answer");
+        new AlertDialog.Builder(this)
+                .setTitle("For grown-ups")
+                .setMessage("What is " + a + " × " + b + "?")
+                .setView(answer)
+                .setPositiveButton("Enter", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        if (answer.getText().toString().trim().equals(String.valueOf(a * b))) go(MainActivity.this::grownUps);
+                        else Toast.makeText(MainActivity.this, "That is not it. Please ask a grown-up.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private LinearLayout note(LinearLayout col, String title, String body) {
+        LinearLayout c = card(col, 12);
+        c.addView(Ui.heading(this, title, 18));
+        c.addView(Ui.text(this, body, 16, Ui.NAVY), Ui.wide(this, 6));
+        return c;
+    }
+
+    private void grownUps() {
+        LinearLayout col = scroll(screen("Grown-ups", "For parents and teachers", Ui.SKY));
+        reflow = true;
+        LinearLayout plans = card(col, 8);
+        plans.addView(Ui.heading(this, "Lesson planner  ★ Premium", 19));
+        plans.addView(Ui.text(this, "Dated lesson plans for your own church calendar.", 15, Ui.NAVY), Ui.wide(this, 4));
+        plans.addView(Ui.button(this, "DVBS calendar", Ui.CORAL, v -> premium(this::dvbs)), Ui.wide(this, 10));
+        plans.addView(Ui.button(this, "Sunday School calendar", Ui.LEAF, v -> premium(this::school)), Ui.wide(this, 8));
+        note(col, "Teaching with this app", "1. Pray first.\n2. Read the Bible passage aloud from the King James Version.\n"
+                + "3. Let a child read the story pages.\n4. Ask them to tell it back in their own words.\n"
+                + "5. Play one or two games, then write in My Journal.\n\nFor Sunday School or DVBS, one story fills a lesson of about 30 to 45 minutes.");
+        readButton(note(col, "Teacher only: Genesis 19:30–38", "Lot and his daughters.\nLesson: Sinful choices bring lasting harm.\n\n"
+                + "A grave family sin after Sodom. The Bible reports it honestly and does not approve it. It tells where Moab and Ammon came from. "
+                + "Study it yourself; it is not a children's lesson."), "19:30–38");
+        readButton(note(col, "Teacher only: Genesis 34", "Dinah and Shechem.\nLesson: Revenge adds wrong to wrong.\n\n"
+                + "A violent wrong against Dinah, followed by her brothers' deadly revenge, which Jacob condemned (Genesis 34:30; 49:5–7). "
+                + "With teens, stress that anyone who is hurt should tell a trusted adult."), "34:1–31");
+        readButton(note(col, "Teacher only: Genesis 38", "Judah and Tamar.\nLesson: God's plan goes on despite human sin.\n\n"
+                + "Judah sins and later admits that Tamar was more righteous than he (38:26). Her son Pharez is in the family line of the Lord Jesus (Matthew 1:3)."), "38:1–30");
+        readButton(note(col, "Teacher only: Genesis 35:22", "This verse is left out of the children's Bible reading."), "35:22");
+        note(col, "Parables to teach with care", "The Unjust Steward: Jesus praised wise planning, never cheating.\n\n"
+                + "The Wicked Husbandmen and The Marriage Feast speak of judgment. Teach them with God's patience and invitation.\n\n"
+                + "The Rich Man and Lazarus: best for ages 10 to 15. Some teachers hold it is a true account, since Jesus names Lazarus.");
+        note(col, "About", "Treasure Road Bible\nVersion 1.5.1\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
+                + "The verses left out for children are in this Grown-ups corner, so the whole book is here.\n\n"
+                + "The Parables of Jesus\n" + shelf(1).size() + " parables. The words of Jesus are printed in red.\n\n"
+                + "Scripture: King James Version.\nStory words are written simply for children. Always read the Bible passage too.\n\n"
+                + "Privacy: this app collects no data, has no ads and has no internet permission. Progress, drawings and writing stay on this device.\n\n"
+                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).");
+    }
+
+    // ---------- lesson planner (premium) ----------
+    /** Turn on when Google Play billing is added. Until then both planners stay open for testing. */
+    private static final boolean PREMIUM_LOCKED = false;
+    private int quarter = -1;
+
+    private void premium(Runnable screen) {
+        if (PREMIUM_LOCKED) Toast.makeText(this, "The lesson planner is a premium feature.", Toast.LENGTH_LONG).show();
+        else go(screen);
+    }
+
+    /** Draws the current screen again after the teacher changes something. */
+    private void again() { stack.get(stack.size() - 1).run(); }
+
+    private String dateText(int date) {
+        String pattern = android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMMyyyy");
+        return new java.text.SimpleDateFormat(pattern, Locale.getDefault()).format(Plan.calendar(date).getTime());
+    }
+
+    private static int today() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        return Plan.of(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH));
+    }
+
+    private void pickStart(final String key) {
+        java.util.Calendar c = Plan.calendar(prefs.getInt(key, today()));
+        new android.app.DatePickerDialog(this, (view, y, m, d) -> {
+            prefs.edit().putInt(key, Plan.of(y, m, d)).apply();
+            if (key.endsWith("ss_start")) prefs.edit().remove(key.replace("start", "skip")).apply();   // old skipped weeks no longer fit
+            quarter = -1;
+            again();
+        }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private Button setting(LinearLayout card, String label, View.OnClickListener l) {
+        Button b = Ui.button(this, label, Ui.WHITE, l);
+        card.addView(b, Ui.wide(this, 8));
+        return b;
+    }
+
+    private void lessonRow(LinearLayout col, String when, String title, String verse, boolean done, Runnable open) {
+        LinearLayout c = card(col, 8);
+        c.addView(Ui.text(this, when, 13, Ui.SOFT));
+        c.addView(Ui.heading(this, title + (done ? "  ✓" : ""), 18));
+        c.addView(Ui.text(this, verse, 14, Ui.GOLD));
+        c.setClickable(true);
+        c.setFocusable(true);
+        c.setOnClickListener(v -> go(open));
+    }
+
+    private String classDayNames(int mask) {
+        String[] names = java.text.DateFormatSymbols.getInstance().getShortWeekdays();
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 7; i++)
+            if ((mask & 1 << i) != 0) b.append(b.length() == 0 ? "" : ", ").append(names[i + 1]);
+        return b.toString();
+    }
+
+    private void pickClassDays() {
+        String[] all = java.text.DateFormatSymbols.getInstance().getWeekdays();
+        final String[] names = new String[7];
+        final boolean[] on = new boolean[7];
+        for (int i = 0; i < 7; i++) {
+            names[i] = all[i + 1];
+            on[i] = (prefs.getInt("dvbs_mask", Plan.WEEKDAYS) & 1 << i) != 0;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Class days")
+                .setMultiChoiceItems(names, on, (d, which, checked) -> on[which] = checked)
+                .setPositiveButton("Save", (d, which) -> {
+                    int mask = 0;
+                    for (int i = 0; i < 7; i++) if (on[i]) mask |= 1 << i;
+                    if (mask == 0) Toast.makeText(this, "Choose at least one day.", Toast.LENGTH_SHORT).show();
+                    else prefs.edit().putInt("dvbs_mask", mask).apply();
+                    again();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void pickDayCount() {
+        final String[] choices = new String[data.dvbs[0].length];
+        for (int i = 0; i < choices.length; i++) choices[i] = i == 0 ? "1 day" : (i + 1) + " days";
+        new AlertDialog.Builder(this)
+                .setTitle("How many days?")
+                .setSingleChoiceItems(choices, prefs.getInt("dvbs_count", 5) - 1, (d, which) -> {
+                    prefs.edit().putInt("dvbs_count", which + 1).apply();
+                    d.dismiss();
+                    again();
+                })
+                .show();
+    }
+
+    private int storyIndex(String no) { return at(story(no)); }
+
+    /** Saved settings of the parable calendars start with "p"; the Genesis ones keep their first names. */
+    private static String track(int shelf) { return shelf == 0 ? "" : "p"; }
+
+    private void dvbs() {
+        LinearLayout col = scroll(screen("DVBS calendar", "Vacation Bible School  •  Premium", Ui.CORAL));
+        reflow = true;
+        bookSwitch(col, "plan_book");
+        final int shelf = prefs.getInt("plan_book", 0);
+        final String p = track(shelf);
+        final Data.Lesson[] lessons = data.lessons[shelf];
+        final Data.Day[] days = data.dvbs[shelf];
+        final int start = prefs.getInt(p + "dvbs_start", 0), count = prefs.getInt("dvbs_count", 5), mask = prefs.getInt("dvbs_mask", Plan.WEEKDAYS);
+        LinearLayout set = card(col, 10);
+        set.addView(Ui.text(this, "Choose your own dates. They can be in any month, in any country.", 15, Ui.NAVY));
+        setting(set, start == 0 ? "Pick a start date" : "Starts: " + dateText(start), v -> pickStart(p + "dvbs_start"));
+        setting(set, "Length: " + (count == 1 ? "1 day" : count + " days"), v -> pickDayCount());
+        setting(set, "Class days: " + classDayNames(mask), v -> pickClassDays());
+
+        final int[] lesson = new int[count], first = new int[count];
+        for (int i = 0; i < count; i++) {
+            lesson[i] = prefs.getInt(p + "dvbs_swap_" + i, days[i].lesson);
+            first[i] = storyIndex(lessons[lesson[i]].stories[0]);
+        }
+        final int[] dates = start == 0 ? null : Plan.classDays(start, mask, count);
+        Integer[] order = Plan.bibleOrder(first);
+        for (int n = 0; n < count; n++) {
+            final int slot = order[n], id = lesson[slot];
+            final Data.Lesson l = lessons[id];
+            final String when = "Day " + (n + 1) + (dates == null ? "" : "  •  " + dateText(dates[n]));
+            final String[] stories = id == days[slot].lesson ? days[slot].stories : l.stories;
+            final String taught = "taught_" + p + "dvbs_" + slot;
+            lessonRow(col, when, l.title, l.verseRef, prefs.getBoolean(taught, false),
+                    () -> lessonPage(shelf, l, stories, when, taught, slot, 0));
+        }
+    }
+
+    private void school() {
+        final int shelf = prefs.getInt("plan_book", 0);
+        final Data.Lesson[] lessons = data.lessons[shelf];
+        LinearLayout col = scroll(screen("Sunday School calendar", lessons.length + " weekly lessons  •  Premium", Ui.LEAF));
+        reflow = true;
+        bookSwitch(col, "plan_book");
+        final String p = track(shelf);
+        final int start = prefs.getInt(p + "ss_start", 0);
+        Set<String> skipped = prefs.getStringSet(p + "ss_skip", Collections.<String>emptySet());
+        final int[] dates = start == 0 ? null : Plan.weekly(start, skipped, lessons.length);
+        LinearLayout set = card(col, 10);
+        set.addView(Ui.text(this, "Pick your first class date. Lessons follow every week on that same day.", 15, Ui.NAVY));
+        setting(set, start == 0 ? "Pick a start date" : "Starts: " + dateText(start), v -> pickStart(p + "ss_start"));
+        if (!skipped.isEmpty())
+            setting(set, "Restore " + skipped.size() + (skipped.size() == 1 ? " skipped week" : " skipped weeks"), v -> {
+                prefs.edit().remove(p + "ss_skip").apply();
+                again();
+            });
+
+        // Thirteen weeks to a quarter: four quarters of Genesis, three terms of parables.
+        final int terms = (lessons.length + 12) / 13;
+        if (quarter < 0 || quarter >= terms) {   // open at the coming lesson
+            quarter = 0;
+            if (dates != null) {
+                int now = today(), next = 0;
+                while (next < dates.length - 1 && dates[next] < now) next++;
+                quarter = next / 13;
+            }
+        }
+        LinearLayout tabs = null;
+        for (int q = 0; q < terms; q++) {
+            if (q % 2 == 0) {
+                tabs = Ui.row(this);
+                col.addView(tabs, Ui.wide(this, q == 0 ? 8 : 0));
+            }
+            final int pick = q;
+            Button b = Ui.button(this, shelf == 0 ? PARTS[0][q] : "Term " + (q + 1), q == quarter ? Ui.SUN : Ui.WHITE, v -> {
+                quarter = pick;
+                again();
+            });
+            tabs.addView(b, Ui.share(this, 4));
+        }
+        for (int i = quarter * 13; i < Math.min(quarter * 13 + 13, lessons.length); i++) {
+            final Data.Lesson l = lessons[i];
+            final String when = "Week " + (i + 1) + (dates == null ? "" : "  •  " + dateText(dates[i]));
+            final int date = dates == null ? 0 : dates[i];
+            final String taught = "taught_" + p + "ss_" + i;
+            lessonRow(col, when, l.title, l.verseRef, prefs.getBoolean(taught, false),
+                    () -> lessonPage(shelf, l, l.stories, when, taught, -1, date));
+        }
+    }
+
+    private void step(LinearLayout col, String title, CharSequence body, int shelf) {
+        LinearLayout c = card(col, 10);
+        c.addView(Ui.heading(this, title, 17));
+        TextView t = Ui.text(this, "", 17, Ui.NAVY);
+        words(t, body, shelf);
+        c.addView(t, Ui.wide(this, 4));
+    }
+
+    /** One lesson plan. slot is the DVBS day it fills, or -1 in Sunday School; date is that week's class date. */
+    private void lessonPage(final int shelf, final Data.Lesson l, String[] stories, String when, final String taughtKey, final int slot, final int date) {
+        LinearLayout col = scroll(screen(l.title, when, slot < 0 ? Ui.LEAF : Ui.CORAL));
+        reflow = true;
+        step(col, "Aim", l.aim, shelf);
+        if (l.note != null) step(col, "Teacher’s note", l.note, shelf);
+        step(col, "1. Opening game", l.game, shelf);
+        LinearLayout tell = card(col, 10);
+        tell.addView(Ui.heading(this, "2. Tell the story", 17));
+        if (stories.length == 0) tell.addView(Ui.text(this, "Review week: let the children retell this part's stories.", 17, Ui.NAVY), Ui.wide(this, 4));
+        for (final String no : stories) {
+            final Data.Story s = story(no);
+            setting(tell, s.title + "  (" + s.where + ")", v -> go(() -> hub(s)));
+        }
+        step(col, "3. Memory verse (KJV)", quoted("", l.verse, l.verseRed, "\n" + l.verseRef), shelf);
+        step(col, "4. Talk about it", "Ages 6–9: " + l.little + "\n\nAges 10–15: " + l.older, shelf);
+        if (l.jesusRef != null) step(col, "Points to Jesus (KJV)", quoted("", l.jesusText, l.jesusRed, "\n" + l.jesusRef), shelf);
+        step(col, "5. Craft or activity", l.craft, shelf);
+        step(col, "6. Pray", l.prayer, shelf);
+        final boolean taught = prefs.getBoolean(taughtKey, false);
+        col.addView(Ui.button(this, taught ? "Taught ✓  (tap to undo)" : "Mark as taught", taught ? Ui.WHITE : Ui.LEAF, v -> {
+            prefs.edit().putBoolean(taughtKey, !taught).apply();
+            back();
+        }), Ui.wide(this, 12));
+        if (slot >= 0)
+            col.addView(Ui.button(this, "Change this day's lesson", Ui.WHITE, v -> changeLesson(shelf, slot)), Ui.wide(this, 8));
+        else if (date != 0)
+            col.addView(Ui.button(this, "No class this week: move lessons down", Ui.WHITE, v -> {
+                Set<String> skipped = new HashSet<>(prefs.getStringSet(track(shelf) + "ss_skip", Collections.<String>emptySet()));
+                skipped.add(String.valueOf(date));
+                prefs.edit().putStringSet(track(shelf) + "ss_skip", skipped).apply();
+                back();
+            }), Ui.wide(this, 8));
+    }
+
+    private void changeLesson(final int shelf, final int slot) {
+        final List<Integer> ids = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        final Data.Lesson[] lessons = data.lessons[shelf];
+        for (int i = 0; i < lessons.length; i++)
+            if (lessons[i].stories.length > 0) {
+                ids.add(i);
+                names.add(lessons[i].title);
+            }
+        new AlertDialog.Builder(this)
+                .setTitle("Choose a lesson")
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    prefs.edit().putInt(track(shelf) + "dvbs_swap_" + slot, ids.get(which)).remove("taught_" + track(shelf) + "dvbs_" + slot).apply();
+                    back();
+                })
+                .show();
+    }
+
+    // ---------- adventure, stop and story ----------
+    private void part(final int shelf, final int part) {
+        final int from = PART_STOPS[shelf][part], to = PART_STOPS[shelf][part + 1];
+        LinearLayout col = scroll(screen(PARTS[shelf][part], PART_LINES[shelf][part], JourneyView.colour(from)));
+        reflow = true;
+        int stop = -1;
+        for (final Data.Story s : data.stories) {
+            if (s.stop() < from || s.stop() >= to) continue;
+            if (s.stop() != stop) {
+                stop = s.stop();
+                if (shelf == 0) col.addView(Ui.heading(this, JourneyView.NAMES[stop], 19), Ui.wide(this, 16));
+            }
+            storyCard(col, s);
+        }
+    }
+
+    private void stop(final int stop) {
+        String where = stop < Data.GENESIS_STOPS ? "Stop " + (stop + 1) + " of " + Data.GENESIS_STOPS
+                : "Stop " + (stop - Data.GENESIS_STOPS + 1) + " of " + PARTS[1].length;
+        LinearLayout col = scroll(screen(JourneyView.NAMES[stop], where, JourneyView.colour(stop)));
+        reflow = true;
+        for (final Data.Story s : data.stories) if (s.stop() == stop) storyCard(col, s);
+    }
+
+    private void storyCard(LinearLayout col, final Data.Story s) {
+        LinearLayout c = card(col, 12);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(dp(10), dp(10), dp(12), dp(10));
+        int face = face(s);
+        c.addView(ArtView.scene(this, s.pages[face].art, s.no + "-" + (face + 1), 300), new LinearLayout.LayoutParams(dp(tablet() ? 160 : 104), dp(tablet() ? 120 : 78)));
+        LinearLayout t = Ui.column(this);
+        t.setPadding(dp(12), 0, 0, 0);
+        t.addView(Ui.heading(this, s.title, 18));
+        t.addView(Ui.text(this, s.where + (s.age.isEmpty() ? "" : "  •  ages " + s.age), 13, Ui.SOFT));
+        t.addView(Ui.text(this, count(s) + " of " + ACTIVITIES.length + " done", 13, count(s) == ACTIVITIES.length ? 0xFF2F7D46 : Ui.SOFT));
+        c.addView(t, Ui.share(this, 0));
+        c.setClickable(true);
+        c.setFocusable(true);
+        c.setOnClickListener(v -> go(() -> hub(s)));
     }
 
     private int busiest(Data.Story s) {
@@ -347,14 +968,15 @@ public class MainActivity extends Activity {
     }
 
     private void hub(final Data.Story s) {
-        LinearLayout col = scroll(screen(s.title, "Genesis " + s.ref + (s.age.isEmpty() ? "" : "  •  ages " + s.age), JourneyView.colour(s.stop())));
+        prefs.edit().putString(lastKey(s.book()), s.no).putInt("book", s.book()).apply();
+        LinearLayout col = scroll(screen(s.title, s.where + (s.age.isEmpty() ? "" : "  •  ages " + s.age), JourneyView.colour(s.stop())));
         reflow = true;
         int cover = face(s);
         col.addView(ArtView.scene(this, s.pages[cover].art, s.no + "-" + (cover + 1), 1200), Ui.wide(this, 8));
         LinearLayout lesson = card(col, 12);
         lesson.addView(Ui.text(this, "The lesson", 13, Ui.SOFT));
         TextView t = Ui.heading(this, s.lesson, 20);
-        words(t, s.lesson);
+        words(t, s.lesson, s.book());
         lesson.addView(t);
         LinearLayout grid = null;
         int across = tablet() ? 3 : 2;
@@ -379,12 +1001,22 @@ public class MainActivity extends Activity {
         }
         for (int i = ACTIVITIES.length; i % across != 0; i++) grid.addView(new View(this), Ui.share(this, 4));
         col.addView(Ui.button(this, "Read it in the Bible (KJV)", Ui.WHITE, v -> go(() -> bible(s))), Ui.wide(this, 10));
+        final int after = at(s) + 1;
+        if (after < data.stories.length && data.stories[after].book() == s.book())
+            col.addView(Ui.button(this, "Next story ›", Ui.LEAF, v -> {
+                stack.remove(stack.size() - 1);
+                go(() -> hub(data.stories[after]));
+            }), Ui.wide(this, 8));
     }
 
     private void open(Data.Story s, String key) {
         switch (key) {
             case "read": readPage = 0; go(() -> read(s)); break;
             case "color": go(() -> color(s)); break;
+            case "felt": go(() -> felt(s)); break;
+            case "jigsaw": go(() -> jigsaw(s)); break;
+            case "order": go(() -> order(s)); break;
+            case "scramble": go(() -> scramble(s)); break;
             case "trace": go(() -> trace(s)); break;
             case "maze": go(() -> maze(s)); break;
             case "match": go(() -> match(s)); break;
@@ -400,9 +1032,9 @@ public class MainActivity extends Activity {
         final int shown = end ? busiest(s) : readPage;
         LinearLayout body = screen(s.title, end ? "The lesson" : "Page " + (readPage + 1) + " of " + s.pages.length, JourneyView.colour(s.stop()));
         LinearLayout side = split(body, ArtView.scene(this, s.pages[shown].art, s.no + "-" + (shown + 1), 1600));
-        final String text = end ? s.lesson + "\n\n“" + s.kjv + "”\n" + s.vref + " (KJV)" : s.pages[readPage].text;
+        final CharSequence text = end ? quoted(s.lesson + "\n\n", s.kjv, s.red, "\n" + s.vref + " (KJV)") : s.pages[readPage].text;
         TextView t = Ui.text(this, "", tablet() ? 24 : 19, Ui.NAVY);
-        words(t, text);
+        words(t, text, s.book());
         card(side, 0).addView(t);
         LinearLayout nav = Ui.row(this);
         Button prev = Ui.button(this, "Back", Ui.WHITE, v -> {
@@ -421,16 +1053,217 @@ public class MainActivity extends Activity {
     }
 
     private void bible(final Data.Story s) {
-        LinearLayout col = scroll(screen("Genesis " + s.ref, "King James Version", JourneyView.colour(s.stop())));
+        LinearLayout col = scroll(screen(s.where, "King James Version", JourneyView.colour(s.stop())));
+        verses(col, s.passage, s.book());
+    }
+
+    /** Each verse is {number, text} and, in the parables, the parts Jesus spoke as "from-to,from-to". */
+    private void verses(LinearLayout col, String[][] passage, int shelf) {
+        for (String[] verse : passage)
+            if (verse.length > 2 && !verse[2].isEmpty()) {
+                TextView key = Ui.text(this, "The words of Jesus are in red.", 14, JESUS);
+                col.addView(key, Ui.wide(this, 6));
+                break;
+            }
         LinearLayout c = card(col, 6);
-        for (String[] verse : s.passage) {
+        for (String[] verse : passage) {
             SpannableStringBuilder b = new SpannableStringBuilder(verse[0] + "  " + verse[1]);
             b.setSpan(new ForegroundColorSpan(Ui.GOLD), 0, verse[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, verse[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (verse.length > 2 && !verse[2].isEmpty())
+                for (String range : verse[2].split(",")) {
+                    int dash = range.indexOf('-'), shift = verse[0].length() + 2;
+                    b.setSpan(new ForegroundColorSpan(JESUS), shift + Integer.parseInt(range.substring(0, dash)),
+                            shift + Integer.parseInt(range.substring(dash + 1)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             TextView t = Ui.text(this, "", 18, Ui.NAVY);
-            words(t, b);
+            words(t, b, shelf);
             c.addView(t, Ui.wide(this, 8));
         }
+    }
+
+    private void teacherBible(String ref) {
+        LinearLayout col = scroll(screen("Genesis " + ref, "King James Version  •  grown-ups only", Ui.SKY));
+        verses(col, data.teacher.get(ref), 0);
+    }
+
+    /** A button under a teacher note. It warns first, so the verses never open by accident. */
+    private void readButton(LinearLayout card, final String ref) {
+        card.addView(Ui.button(this, "Read Genesis " + ref + " (KJV)", Ui.SKY, v -> new AlertDialog.Builder(this)
+                .setTitle("Grown-ups only")
+                .setMessage("Genesis " + ref + " is not for children. Please make sure no child is looking.")
+                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { go(() -> teacherBible(ref)); }
+                })
+                .setNegativeButton("Cancel", null)
+                .show()), Ui.wide(this, 10));
+    }
+
+    // ---------- felt board, jigsaw, story order, verse scramble ----------
+    private void felt(final Data.Story s) {
+        LinearLayout body = screen("Felt Board", s.title, Ui.LEAF);
+        final String[] arts = new String[s.pages.length];
+        for (int i = 0; i < arts.length; i++) arts[i] = s.pages[i].art;
+        final FeltView board = new FeltView(this, Felt.figures(arts));
+        LinearLayout col = split(body, board);
+        col.addView(Ui.text(this, "Drag the figures onto the picture and tell the story. Drag one back down to put it away.", 15, Ui.SOFT));
+        final TextView tell = Ui.text(this, "", 17, Ui.NAVY);
+        col.addView(tell, Ui.wide(this, 6));
+        final int[] page = {0};
+        final Runnable show = () -> {
+            board.backdrop(Felt.backdrop(arts[page[0]]));
+            words(tell, "Scene " + (page[0] + 1) + " of " + arts.length + ": " + s.pages[page[0]].text, s.book());
+        };
+        col.addView(Ui.button(this, "Next scene ›", Ui.SKY, v -> {
+            page[0] = (page[0] + 1) % arts.length;
+            show.run();
+        }), Ui.wide(this, 8));
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.button(this, "Clear", Ui.WHITE, v -> board.clear()), Ui.share(this, 4));
+        row.addView(Ui.button(this, "I told it!", Ui.LEAF, v -> celebrate(s, "felt")), Ui.share(this, 4));
+        col.addView(row, Ui.wide(this, 4));
+        show.run();
+    }
+
+    /** The story's main picture as a bitmap: the painted one if it is there, else the drawn one. */
+    private Bitmap storyPicture(Data.Story s) {
+        int cover = face(s);
+        Bitmap b = Data.picture(this, s.no + "-" + (cover + 1), 1200);
+        if (b != null) return b;
+        b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888);
+        Art.scene(new CanvasPen(new Canvas(b), 0, 0, 1200 / Art.W), s.pages[cover].art, false);
+        return b;
+    }
+
+    private void jigsaw(final Data.Story s) {
+        LinearLayout body = screen("Jigsaw", s.title, Ui.BERRY);
+        final JigsawView puzzle = new JigsawView(this, storyPicture(s), 3, 2, Games.mixed(6, random), () -> celebrate(s, "jigsaw"));
+        LinearLayout col = split(body, puzzle);
+        col.addView(Ui.text(this, "Drag a piece onto another to swap them, or tap two pieces.", 16, Ui.NAVY));
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.button(this, "6 pieces", Ui.SUN, v -> puzzle.cut(3, 2, Games.mixed(6, random))), Ui.share(this, 4));
+        row.addView(Ui.button(this, "12 pieces", Ui.CORAL, v -> puzzle.cut(4, 3, Games.mixed(12, random))), Ui.share(this, 4));
+        col.addView(row, Ui.wide(this, 8));
+    }
+
+    private void scramble(final Data.Story s) {
+        LinearLayout col = scroll(screen("Verse Scramble", s.vref + " (KJV)", Ui.BERRY));
+        col.addView(Ui.text(this, "Tap the words in the right order.", 17, Ui.NAVY), Ui.wide(this, 4));
+        final String[] parts = Games.chunks(s.kjv, 14);
+        final TextView built = Ui.heading(this, "…", 20);
+        if (s.red) built.setTextColor(JESUS);
+        card(col, 8).addView(built);
+        FlowLayout bank = new FlowLayout(this);
+        col.addView(bank, Ui.wide(this, 12));
+        final int[] next = {0};
+        for (int i : Games.mixed(parts.length, random)) {
+            final String word = parts[i];
+            final Button b = Ui.button(this, word, Ui.WHITE, null);
+            if (s.red) b.setTextColor(JESUS);
+            b.setOnClickListener(v -> {
+                if (next[0] >= parts.length) return;
+                if (!word.equals(parts[next[0]])) {
+                    Toast.makeText(this, "Not yet. Try another.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                b.setVisibility(View.INVISIBLE);
+                next[0]++;
+                built.setText(android.text.TextUtils.join(" ", java.util.Arrays.copyOf(parts, next[0])));
+                if (next[0] == parts.length) celebrate(s, "scramble");
+            });
+            bank.addView(b);
+        }
+    }
+
+    private void order(final Data.Story s) {
+        LinearLayout col = scroll(screen("Story Order", s.title, Ui.CORAL));
+        col.addView(Ui.text(this, "What happened first? Tap the cards in order.", 17, Ui.NAVY), Ui.wide(this, 4));
+        final List<String> text = new ArrayList<>();
+        final List<Integer> page = new ArrayList<>();
+        for (int p = 0; p < s.pages.length; p++)
+            for (String line : Games.sentences(s.pages[p].text)) {
+                text.add(line);
+                page.add(p);
+            }
+        final int[] pick = Games.spread(text.size(), 5);
+        final int[] next = {0};
+        for (int i : Games.mixed(pick.length, random)) {
+            final int at = pick[i];
+            final LinearLayout c = card(col, 8);
+            c.setOrientation(LinearLayout.HORIZONTAL);
+            c.addView(ArtView.scene(this, s.pages[page.get(at)].art, s.no + "-" + (page.get(at) + 1), 300), new LinearLayout.LayoutParams(dp(96), dp(72)));
+            final TextView t = Ui.text(this, text.get(at), 17, Ui.NAVY);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.leftMargin = dp(12);
+            c.addView(t, lp);
+            c.setClickable(true);
+            c.setFocusable(true);
+            c.setOnClickListener(v -> {
+                if (!v.isEnabled()) return;
+                if (!text.get(at).equals(text.get(pick[next[0]]))) {
+                    Toast.makeText(this, "Something happened before that.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                v.setEnabled(false);
+                v.setAlpha(.75f);
+                t.setText(++next[0] + ".  " + text.get(at) + "  ✓");
+                if (next[0] == pick.length) celebrate(s, "order");
+            });
+        }
+    }
+
+    // ---------- sword drill: a class game ----------
+    private int drillAt, drillRed, drillBlue;
+    private int[] drillOrder;
+
+    private void swordDrill() {
+        LinearLayout col = scroll(screen("Sword Drill", "A class game  •  King James Version", Ui.SKY));
+        reflow = true;
+        final Data.Lesson[] lessons = data.lessons[book()];
+        if (drillOrder == null || drillOrder.length != lessons.length) drillOrder = Games.mixed(lessons.length, random);
+        final Data.Lesson l = lessons[drillOrder[drillAt % drillOrder.length]];
+        note(col, "How to play", "Children hold up their closed Bibles. Call the verse, then say “Charge!” The first to find it stands and reads it aloud.");
+        LinearLayout c = card(col, 10);
+        TextView ref = Ui.heading(this, l.verseRef, 30);
+        ref.setGravity(Gravity.CENTER);
+        c.addView(ref, Ui.wide(this, 0));
+        final TextView clock = Ui.heading(this, "30", 40);
+        clock.setGravity(Gravity.CENTER);
+        c.addView(clock, Ui.wide(this, 4));
+        final TextView verse = Ui.text(this, "", 19, Ui.NAVY);
+        c.addView(verse, Ui.wide(this, 4));
+        final int[] left = {0};
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (!clock.isAttachedToWindow()) return;   // the screen was closed
+            clock.setText(left[0] == 0 ? "Time!" : String.valueOf(left[0]));
+            if (left[0]-- > 0) clock.postDelayed(tick[0], 1000);
+        };
+        col.addView(Ui.button(this, "Charge!", Ui.CORAL, v -> {
+            clock.removeCallbacks(tick[0]);
+            left[0] = 30;
+            tick[0].run();
+        }), Ui.wide(this, 10));
+        col.addView(Ui.button(this, "Show the verse", Ui.WHITE, v -> {
+            clock.removeCallbacks(tick[0]);
+            verse.setText(quoted("", l.verse, l.verseRed, ""));
+        }), Ui.wide(this, 8));
+        LinearLayout row = Ui.row(this);
+        final Button red = Ui.button(this, "Red +1  (" + drillRed + ")", Ui.BERRY, null);
+        red.setOnClickListener(v -> red.setText("Red +1  (" + ++drillRed + ")"));
+        final Button blue = Ui.button(this, "Blue +1  (" + drillBlue + ")", Ui.SKY, null);
+        blue.setOnClickListener(v -> blue.setText("Blue +1  (" + ++drillBlue + ")"));
+        row.addView(red, Ui.share(this, 4));
+        row.addView(blue, Ui.share(this, 4));
+        col.addView(row, Ui.wide(this, 8));
+        col.addView(Ui.button(this, "Next verse ›", Ui.LEAF, v -> {
+            drillAt++;
+            again();
+        }), Ui.wide(this, 8));
+        col.addView(Ui.button(this, "Reset the scores", Ui.WHITE, v -> {
+            drillRed = drillBlue = 0;
+            again();
+        }), Ui.wide(this, 8));
     }
 
     // ---------- activities ----------
@@ -592,7 +1425,7 @@ public class MainActivity extends Activity {
         final String gap = s.kjv.substring(0, m.start()) + "______" + s.kjv.substring(m.end());
         LinearLayout c = card(col, 8);
         final TextView t = Ui.text(this, "", 22, Ui.NAVY);
-        words(t, gap);
+        words(t, said(gap, s.red), s.book());
         c.addView(t);
         c.addView(Ui.text(this, s.vref + " (KJV)", 14, Ui.SOFT), Ui.wide(this, 8));
         List<String> options = new ArrayList<>();
@@ -602,7 +1435,7 @@ public class MainActivity extends Activity {
             final Button b = Ui.button(this, option, Ui.SKY, null);
             b.setOnClickListener(v -> {
                 if (option.equals(s.blank)) {
-                    words(t, s.kjv);
+                    words(t, said(s.kjv, s.red), s.book());
                     Ui.paint(b, this, Ui.LEAF);
                     celebrate(s, "verse");
                 } else {
@@ -636,7 +1469,7 @@ public class MainActivity extends Activity {
         LinearLayout c = card(col, 8);
         c.addView(Ui.text(this, "Question " + (at + 1) + " of " + s.quiz.length, 13, Ui.SOFT));
         TextView t = Ui.heading(this, q.q, 22);
-        words(t, q.q);
+        words(t, q.q, s.book());
         c.addView(t, Ui.wide(this, 4));
         final List<String> options = new ArrayList<>();
         Collections.addAll(options, q.answers);
@@ -651,7 +1484,7 @@ public class MainActivity extends Activity {
                 if (option.equals(q.answers[0])) {
                     solved[0] = true;
                     Ui.paint(b, this, Ui.LEAF);
-                    feedback.setText("Yes! See Genesis " + q.ref + ".");
+                    feedback.setText("Yes! See " + q.where + ".");
                     next.setVisibility(View.VISIBLE);
                 } else {
                     missed[0] = true;
@@ -688,7 +1521,7 @@ public class MainActivity extends Activity {
         LinearLayout v = card(col, 10);
         v.addView(Ui.text(this, "My memory verse", 13, Ui.SOFT));
         TextView verse = Ui.text(this, "", 18, Ui.NAVY);
-        words(verse, s.kjv);
+        words(verse, said(s.kjv, s.red), s.book());
         v.addView(verse);
         v.addView(Ui.text(this, s.vref + " (KJV)", 13, Ui.SOFT));
 
@@ -769,7 +1602,7 @@ public class MainActivity extends Activity {
     }
 
     private void journalBook() {
-        LinearLayout col = scroll(screen("My Journal", "My walk through Genesis", Ui.SUN));
+        LinearLayout col = tabScreen(3, "My walk through the Bible", "My Journal");
         boolean any = false;
         for (final Data.Story s : data.stories) {
             if (!isDone(s, "journal")) continue;
@@ -780,7 +1613,7 @@ public class MainActivity extends Activity {
             LinearLayout names = Ui.column(this);
             names.setPadding(dp(10), 0, 0, 0);
             names.addView(Ui.heading(this, s.title, 18));
-            names.addView(Ui.text(this, "Genesis " + s.ref, 13, Ui.SOFT));
+            names.addView(Ui.text(this, s.where, 13, Ui.SOFT));
             top.addView(names, Ui.share(this, 0));
             c.addView(top);
             if (drawing(s).exists()) {

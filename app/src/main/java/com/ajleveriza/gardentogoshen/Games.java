@@ -185,6 +185,15 @@ public final class Games {
             case "house": return new float[][]{path(18, 46, 18, 90, 82, 90, 82, 46), path(8, 50, 50, 12, 92, 50), path(42, 90, 42, 64, 58, 64, 58, 90)};
             case "camel": return new float[][]{path(16, 60, 22, 46, 32, 42, 42, 26, 52, 42, 64, 46, 68, 40, 70, 20, 78, 16, 92, 20, 90, 28, 80, 30, 78, 52, 68, 62, 16, 60), path(24, 62, 24, 90), path(34, 62, 34, 90), path(56, 62, 56, 90), path(66, 62, 66, 90)};
             case "tower": return new float[][]{path(10, 92, 90, 92, 90, 74, 10, 74, 10, 92), path(20, 74, 20, 56, 80, 56, 80, 74), path(30, 56, 30, 38, 70, 38, 70, 56), path(40, 38, 40, 20, 60, 20, 60, 38)};
+            case "ladder": return new float[][]{path(20, 92, 36, 8), path(80, 92, 64, 8), path(23, 76, 77, 76), path(26, 60, 74, 60), path(29, 44, 71, 44), path(32, 28, 68, 28)};
+            case "well": return new float[][]{path(20, 52, 80, 52, 76, 90, 24, 90, 20, 52), path(28, 52, 28, 26), path(72, 52, 72, 26), path(14, 30, 50, 10, 86, 30, 14, 30)};
+            case "cup": return new float[][]{path(20, 16, 80, 16, 70, 50, 50, 60, 30, 50, 20, 16), path(50, 60, 50, 82), path(28, 90, 72, 90, 50, 82, 28, 90)};
+            case "crown": return new float[][]{path(14, 74, 14, 28, 34, 48, 50, 18, 66, 48, 86, 28, 86, 74, 14, 74), circle(50, 60, 6, 6, 0, 360)};
+            case "bread": return new float[][]{circle(50, 54, 40, 24, 0, 360), path(28, 60, 38, 42), path(46, 60, 56, 42), path(64, 60, 74, 42)};
+            case "sack": return new float[][]{circle(50, 64, 30, 26, 0, 360), path(40, 40, 32, 16, 50, 24, 68, 16, 60, 40), path(38, 40, 62, 40)};
+            case "coin": return new float[][]{circle(50, 50, 40, 40, 0, 360), circle(50, 50, 26, 26, 0, 360)};
+            case "fish": return new float[][]{circle(56, 50, 34, 22, 0, 360), path(22, 50, 6, 32, 6, 68, 22, 50), circle(72, 43, 4, 4, 0, 360)};
+            case "lamp": return new float[][]{circle(42, 64, 30, 16, 0, 360), path(68, 56, 90, 54, 90, 66, 68, 72), path(84, 46, 80, 34, 88, 18, 94, 36, 84, 46), path(14, 58, 6, 66, 10, 76, 20, 74)};
             default: throw new IllegalArgumentException("No trace shape for " + name);
         }
     }
@@ -219,5 +228,61 @@ public final class Games {
             if (hit[i]) total++;
         }
         return total;
+    }
+
+    // ---------- jigsaw, verse scramble and story order ----------
+    /** The numbers 0..n-1 mixed up, never left already solved. */
+    public static int[] mixed(int n, java.util.Random random) {
+        int[] a = new int[n];
+        for (int i = 0; i < n; i++) a[i] = i;
+        while (n > 1 && inOrder(a)) {
+            for (int i = n - 1; i > 0; i--) {
+                int j = random.nextInt(i + 1), t = a[i];
+                a[i] = a[j];
+                a[j] = t;
+            }
+        }
+        return a;
+    }
+
+    public static boolean inOrder(int[] a) {
+        for (int i = 0; i < a.length; i++) if (a[i] != i) return false;
+        return true;
+    }
+
+    /** A verse cut into at most {@code max} word groups, so long verses stay manageable. */
+    public static String[] chunks(String verse, int max) {
+        String[] words = verse.trim().split("\\s+");
+        int each = (words.length + max - 1) / max;
+        String[] out = new String[(words.length + each - 1) / each];
+        for (int i = 0; i < words.length; i++) out[i / each] = i % each == 0 ? words[i] : out[i / each] + " " + words[i];
+        return out;
+    }
+
+    /** Sentences of a story page. A quotation is never cut in the middle. */
+    public static java.util.List<String> sentences(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        boolean quoted = false;
+        int start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '“') quoted = true;
+            else if (c == '”') quoted = false;
+            boolean stop = !quoted && (".!?".indexOf(c) >= 0 || c == '”' && i > 0 && ".!?".indexOf(text.charAt(i - 1)) >= 0);
+            if (stop && (i + 1 == text.length() || text.charAt(i + 1) == ' ')) {
+                out.add(text.substring(start, i + 1).trim());
+                start = i + 1;
+            }
+        }
+        if (start < text.length() && !text.substring(start).trim().isEmpty()) out.add(text.substring(start).trim());
+        return out;
+    }
+
+    /** {@code count} positions spread evenly over {@code total}, first and last included. */
+    public static int[] spread(int total, int count) {
+        int n = Math.min(total, count);
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) out[i] = n == 1 ? 0 : Math.round(i * (total - 1) / (float) (n - 1));
+        return out;
     }
 }

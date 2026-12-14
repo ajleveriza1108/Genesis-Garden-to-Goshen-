@@ -19,18 +19,37 @@ import java.util.Map;
 /** Stories from assets/stories.json and the painted pictures in assets/art. */
 final class Data {
     static final class Page { String text, art; }
-    static final class Question { String q, ref; String[] answers; }
+    static final class Question { String q, ref, where; String[] answers; }
     static final class Story {
-        String no, title, ref, lesson, age, vref, kjv, blank, trace;
+        String no, title, ref, where, lesson, age, vref, kjv, blank, trace;
+        /** True when the key verse is spoken by Jesus, so it is shown in red. */
+        boolean red;
         String[] choices, words, learned, maze;
         String[][] match, passage;
         Page[] pages;
         Question[] quiz;
         int stop() { return Integer.parseInt(no.substring(0, no.indexOf('.'))) - 1; }
+        /** 0 is Genesis, 1 is the parables. */
+        int book() { return stop() < GENESIS_STOPS ? 0 : 1; }
     }
 
+    static final class Lesson {
+        String title, aim, game, little, older, prayer, craft, verseRef, verse, jesusRef, jesusText, note;
+        boolean verseRed, jesusRed;
+        String[] stories;
+    }
+    /** A DVBS day, listed in the order days are added when the school is longer. */
+    static final class Day { int lesson; String[] stories; }
+
+    static final int GENESIS_STOPS = 24;
+    /** Teacher plans and DVBS days, by book. */
+    final Lesson[][] lessons = new Lesson[2][];
+    final Day[][] dvbs = new Day[2][];
     Story[] stories;
-    final Map<String, String[]> glossary = new HashMap<>();
+    /** Hard words by book: the same word can mean something else in Genesis and in a parable. */
+    final Map<String, String[]> glossary = new HashMap<>(), parableGlossary = new HashMap<>();
+    /** Passages kept out of the children's stories, shown only to grown-ups. */
+    final Map<String, String[][]> teacher = new HashMap<>();
 
     private static byte[] read(InputStream in) throws IOException {
         try {
@@ -56,6 +75,49 @@ final class Data {
         return s;
     }
 
+    private static void glossary(JSONObject g, Map<String, String[]> into) throws JSONException {
+        for (Iterator<String> it = g.keys(); it.hasNext(); ) {
+            String key = it.next();
+            into.put(key, strings(g.getJSONArray(key)));
+        }
+    }
+
+    private static Lesson[] lessons(JSONArray plan) throws JSONException {
+        Lesson[] all = new Lesson[plan.length()];
+        for (int i = 0; i < plan.length(); i++) {
+            JSONObject o = plan.getJSONObject(i);
+            Lesson l = all[i] = new Lesson();
+            l.title = o.getString("t");
+            l.stories = strings(o.getJSONArray("s"));
+            l.aim = o.getString("aim");
+            l.game = o.getString("game");
+            l.little = o.getString("q1");
+            l.older = o.getString("q2");
+            l.prayer = o.getString("pray");
+            l.craft = o.getString("craft");
+            l.note = o.optString("n", null);
+            l.verseRef = o.getJSONArray("v").getString(0);
+            l.verse = o.getJSONArray("v").getString(1);
+            l.verseRed = o.optBoolean("vred");
+            if (o.has("j")) {
+                l.jesusRef = o.getJSONArray("j").getString(0);
+                l.jesusText = o.getJSONArray("j").getString(1);
+                l.jesusRed = o.optBoolean("jred");
+            }
+        }
+        return all;
+    }
+
+    private static Day[] days(JSONArray days) throws JSONException {
+        Day[] all = new Day[days.length()];
+        for (int i = 0; i < days.length(); i++) {
+            all[i] = new Day();
+            all[i].lesson = days.getJSONObject(i).getInt("l");
+            all[i].stories = strings(days.getJSONObject(i).getJSONArray("s"));
+        }
+        return all;
+    }
+
     static Data load(Context c) {
         try {
             JSONObject root = new JSONObject(new String(read(c.getAssets().open("stories.json")), "UTF-8"));
@@ -68,6 +130,8 @@ final class Data {
                 s.no = o.getString("no");
                 s.title = o.getString("title");
                 s.ref = o.getString("ref");
+                s.where = o.getString("where");
+                s.red = o.optBoolean("red");
                 s.lesson = o.getString("lesson");
                 s.age = o.getString("age");
                 s.vref = o.getString("vref");
@@ -94,15 +158,22 @@ final class Data {
                     s.quiz[k] = new Question();
                     s.quiz[k].q = qo.getString("q");
                     s.quiz[k].ref = qo.getString("ref");
+                    s.quiz[k].where = qo.getString("where");
                     s.quiz[k].answers = strings(qo.getJSONArray("a"));
                 }
                 d.stories[i] = s;
             }
-            JSONObject g = root.getJSONObject("glossary");
-            for (Iterator<String> it = g.keys(); it.hasNext(); ) {
+            glossary(root.getJSONObject("glossary"), d.glossary);
+            glossary(root.getJSONObject("pglossary"), d.parableGlossary);
+            JSONObject t = root.getJSONObject("teacher");
+            for (Iterator<String> it = t.keys(); it.hasNext(); ) {
                 String key = it.next();
-                d.glossary.put(key, strings(g.getJSONArray(key)));
+                d.teacher.put(key, pairs(t.getJSONArray(key)));
             }
+            d.lessons[0] = lessons(root.getJSONArray("lessons"));
+            d.lessons[1] = lessons(root.getJSONArray("plessons"));
+            d.dvbs[0] = days(root.getJSONArray("dvbs"));
+            d.dvbs[1] = days(root.getJSONArray("pdvbs"));
             return d;
         } catch (IOException | JSONException e) {
             throw new IllegalStateException("stories.json could not be read", e);
