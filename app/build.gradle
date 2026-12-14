@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+// BUILD.bat sets these for one run only; the password is never written to a file.
+def uploadKey = System.getenv('GARDEN_KEYSTORE')
+
 android {
     namespace = 'com.ajleveriza.gardentogoshen'
     compileSdk = 36
@@ -10,13 +13,27 @@ android {
         applicationId = 'com.ajleveriza.gardentogoshen'
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = '0.2.1'
+        versionCode = 4
+        versionName = '1.0.0'
+    }
+
+    signingConfigs {
+        if (uploadKey) {
+            upload {
+                storeFile = file(uploadKey)
+                storePassword = System.getenv('GARDEN_KS_PASS')
+                keyAlias = 'upload'
+                keyPassword = System.getenv('GARDEN_KS_PASS')
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled = false
+            if (uploadKey) {
+                signingConfig = signingConfigs.upload
+            }
         }
     }
 

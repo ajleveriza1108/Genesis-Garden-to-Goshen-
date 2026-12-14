@@ -1,0 +1,41 @@
+GOOGLE PLAY STORE LISTING  (copy each part into Play Console)
+
+APP NAME (30 max)
+Genesis: Garden to Goshen
+
+SHORT DESCRIPTION (80 max)
+KJV Genesis Bible stories for children: read, play, draw and keep a journal.
+
+FULL DESCRIPTION
+Walk through Genesis, one story at a time.
+
+Part 1, Beginnings (Genesis 1 to 11), has 23 Bible stories with felt board pictures, made for children and for Sunday School and Vacation Bible School.
+
+In every story:
+* Read the story in simple words
+* A lesson to remember
+* The Bible passage in the King James Version
+* Color It, Trace It, Maze, Match It and Word Search
+* Fill in the Verse and a short quiz
+* My Journal: draw, add stickers and write what you learned
+
+Tap an underlined word to see how to say it and what it means.
+
+No ads. No sign-in. No internet needed.
+
+This version covers Genesis 1 to 11. More of Genesis is planned for later updates.
+
+OTHER ANSWERS PLAY CONSOLE WILL ASK
+App or game: App
+Category: Education
+Free or paid: Free
+Contains ads: No
+Target age groups: 6-8, 9-12, 13-15
+Data safety: the app does not collect or share any user data
+Content rating: answer the questionnaire truthfully (Bible stories; no user chat, no purchases)
+Privacy policy: put privacy-policy.html on a public web page and paste its address
+
+PICTURES TO UPLOAD
+App icon: icon-512.png
+Feature graphic: feature-graphic.png (made by BUILD.bat)
+Screenshots: at least 2 from your phone; tablet screenshots are recommended

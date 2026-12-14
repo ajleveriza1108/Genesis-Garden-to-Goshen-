@@ -9,7 +9,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.Bundle;
-import android.speech.tts.TextToSpeech;
 import android.text.Editable;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
@@ -49,13 +48,11 @@ public class MainActivity extends Activity {
     private static final String[] LABELS = {"Read the Story", "Color It", "Trace It", "Maze", "Match It", "Word Search", "Fill in the Verse", "Quiz", "My Journal"};
     private static final int[] COLOURS = {Ui.SUN, Ui.CORAL, Ui.SKY, Ui.LEAF, Ui.BERRY, Ui.GRAPE, Ui.SUN, Ui.SKY, Ui.LEAF};
     private static final String[] PICTURES = {"scroll", "fruit", "star", "tree", "heart", "leaf", "dove", "sun", "rainbow"};
-    private static final String[] STICKERS = {"star", "heart", "dove", "rainbow", "lion", "tree"};
+    private static final String[] STICKERS = {"star", "heart", "dove", "rainbow", "lion", "tree", "sun", "moon", "cloud", "ark", "sheep", "camel", "fish", "bird", "altar", "tent", "coat", "grapes"};
     private static final String COVER = "day; rainbow 50 54 46; cloud 8 54 12; cloud 92 54 12; ground; tree 10 42 14; ark 50 50 30; giraffe 86 48 15; lion 72 64 9; sheep 24 66 8; dove 74 18 7";
 
     private Data data;
     private SharedPreferences prefs;
-    private TextToSpeech speech;
-    private boolean speechReady;
     private FrameLayout root;
     private final ArrayList<Runnable> stack = new ArrayList<>();
     private boolean reflow;
@@ -68,14 +65,6 @@ public class MainActivity extends Activity {
         Ui.init(this);
         data = Data.load(this);
         prefs = getSharedPreferences("progress", MODE_PRIVATE);
-        speech = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
-            @Override public void onInit(int status) {
-                if (status != TextToSpeech.SUCCESS) return;
-                speech.setLanguage(Locale.US);
-                speech.setSpeechRate(.85f);
-                speechReady = true;
-            }
-        });
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.CREAM);
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -104,16 +93,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override protected void onPause() {
-        hush();
-        super.onPause();
-    }
-
-    @Override protected void onDestroy() {
-        if (speech != null) speech.shutdown();
-        super.onDestroy();
-    }
-
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         if (reflow && !stack.isEmpty()) stack.get(stack.size() - 1).run();
@@ -125,7 +104,6 @@ public class MainActivity extends Activity {
     }
 
     private void go(Runnable screen) {
-        hush();
         if (homeView != null) {   // remember where the map was scrolled
             homeScroll = homeView.getScrollY();
             homeView = null;
@@ -135,44 +113,25 @@ public class MainActivity extends Activity {
     }
 
     private void back() {
-        hush();
         if (stack.size() > 1) stack.remove(stack.size() - 1);
         stack.get(stack.size() - 1).run();
     }
 
-    // ---------- speech and words ----------
-    private void say(String s, int mode) {
-        if (!speechReady) {
-            Toast.makeText(this, "Read to me needs a text-to-speech voice on this device.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        speech.speak(s.replace("LORD", "Lord").replace("GOD", "God"), mode, null, "s" + System.nanoTime());
-    }
-
-    private void speak(String s) { say(s, TextToSpeech.QUEUE_FLUSH); }
-
-    private void hush() {
-        if (speech != null) speech.stop();
-    }
-
-    /** Makes every word tappable: hard words are underlined and explained, the rest are read aloud. */
+    // ---------- hard words ----------
+    /** Underlines the hard words. Tapping one shows how to say it and what it means, so the child can read it. */
     private void words(TextView view, CharSequence text) {
         SpannableString s = new SpannableString(text);
         Matcher m = Pattern.compile("[A-Za-z]+(?:['’][a-z]+)?").matcher(text);
         while (m.find()) {
             final String word = m.group();
             final String[] meaning = data.glossary.get(word.toLowerCase(Locale.US));
+            if (meaning == null) continue;
             s.setSpan(new ClickableSpan() {
-                @Override public void onClick(View v) {
-                    if (meaning == null) speak(word);
-                    else explain(word, meaning);
-                }
+                @Override public void onClick(View v) { explain(word, meaning); }
 
                 @Override public void updateDrawState(TextPaint p) {
-                    if (meaning != null) {
-                        p.setColor(0xFF1565A8);
-                        p.setUnderlineText(true);
-                    }
+                    p.setColor(0xFF1565A8);
+                    p.setUnderlineText(true);
                 }
             }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
@@ -182,14 +141,11 @@ public class MainActivity extends Activity {
     }
 
     private void explain(final String word, final String[] meaning) {
-        speak(word);
         new AlertDialog.Builder(this)
-                .setTitle(word + "  (" + meaning[0] + ")")
-                .setMessage("It means: " + meaning[1] + ".")
+                .setTitle(word)
+                .setMessage("Say it: " + meaning[0] + "\n\nIt means: " + meaning[1] + ".")
                 .setPositiveButton("OK", null)
-                .setNeutralButton("Hear it again", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) { speak(word); }
-                }).show();
+                .show();
     }
 
     // ---------- layout helpers ----------
@@ -309,7 +265,7 @@ public class MainActivity extends Activity {
         TextView name = Ui.heading(this, "Genesis: Garden to Goshen", tablet() ? 34 : 27);
         name.setGravity(Gravity.CENTER);
         hero.addView(name, Ui.wide(this, 10));
-        TextView sub = Ui.text(this, "Walk through Genesis, one story at a time.", 15, Ui.SOFT);
+        TextView sub = Ui.text(this, "Part 1: Beginnings. Walk through Genesis, one story at a time.", 15, Ui.SOFT);
         sub.setGravity(Gravity.CENTER);
         hero.addView(sub, Ui.wide(this, 2));
         LinearLayout buttons = Ui.row(this);
@@ -326,7 +282,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < progress.length; i++) progress[i] = total[i] == 0 ? 0 : complete[i] / (float) total[i];
         col.addView(new JourneyView(this, progress, n -> {
             if (n >= JourneyView.OPEN) {
-                Toast.makeText(this, JourneyView.NAMES[n] + " is coming soon.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, JourneyView.NAMES[n] + " comes in a future update.", Toast.LENGTH_SHORT).show();
                 return;
             }
             go(() -> stop(n));
@@ -343,11 +299,11 @@ public class MainActivity extends Activity {
         LinearLayout col = scroll(screen("About", null, Ui.SKY));
         LinearLayout c = card(col, 8);
         c.addView(Ui.heading(this, "Genesis: Garden to Goshen", 20));
-        c.addView(Ui.text(this, "Test version 0.2.1: Beginnings (Genesis 1–11).\n\n"
+        c.addView(Ui.text(this, "Version 1.0.0\nPart 1: Beginnings (Genesis 1–11).\n\n"
                 + "Scripture: King James Version.\n\n"
                 + "Story words are written simply for children. Always read the Bible passage too.\n\n"
-                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).\n\n"
-                + "No ads. No internet permission. Progress and drawings stay on this device.", 16, Ui.NAVY), Ui.wide(this, 8));
+                + "Privacy: this app collects no data, has no ads and has no internet permission. Progress, drawings and writing stay on this device. "
+                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).", 16, Ui.NAVY), Ui.wide(this, 8));
     }
 
     // ---------- stop and story ----------
@@ -451,16 +407,14 @@ public class MainActivity extends Activity {
         LinearLayout nav = Ui.row(this);
         Button prev = Ui.button(this, "Back", Ui.WHITE, v -> {
             if (readPage == 0) back();
-            else { readPage--; hush(); read(s); }
+            else { readPage--; read(s); }
         });
-        Button hear = Ui.button(this, "Read to me", Ui.SUN, v -> speak(text));
         Button next = Ui.button(this, end ? "Finish" : "Next", Ui.LEAF, v -> {
             if (end) back();
-            else { readPage++; hush(); read(s); }
+            else { readPage++; read(s); }
         });
-        for (Button b : new Button[]{prev, hear, next}) b.setTextSize(16);
+        for (Button b : new Button[]{prev, next}) b.setTextSize(16);
         nav.addView(prev, Ui.share(this, 3));
-        nav.addView(hear, Ui.share(this, 3));
         nav.addView(next, Ui.share(this, 3));
         side.addView(nav, Ui.wide(this, 8));
         if (end) done(s, "read");
@@ -468,17 +422,6 @@ public class MainActivity extends Activity {
 
     private void bible(final Data.Story s) {
         LinearLayout col = scroll(screen("Genesis " + s.ref, "King James Version", JourneyView.colour(s.stop())));
-        LinearLayout row = Ui.row(this);
-        row.addView(Ui.button(this, "Read to me", Ui.SUN, v -> {
-            int mode = TextToSpeech.QUEUE_FLUSH;
-            for (String[] verse : s.passage) {
-                say(verse[1], mode);
-                if (!speechReady) break;
-                mode = TextToSpeech.QUEUE_ADD;
-            }
-        }), Ui.share(this, 4));
-        row.addView(Ui.button(this, "Stop", Ui.WHITE, v -> hush()), Ui.share(this, 4));
-        col.addView(row, Ui.wide(this, 6));
         LinearLayout c = card(col, 6);
         for (String[] verse : s.passage) {
             SpannableStringBuilder b = new SpannableStringBuilder(verse[0] + "  " + verse[1]);
@@ -581,7 +524,6 @@ public class MainActivity extends Activity {
                 if (chosen[0] >= 0 && left[chosen[0]].isEnabled()) Ui.paint(left[chosen[0]], this, Ui.WHITE);
                 chosen[0] = word;
                 Ui.paint(b, this, Ui.SUN);
-                speak(s.match[word][0]);
             });
             final LinearLayout tile = Ui.column(this);
             tile.setGravity(Gravity.CENTER);
@@ -636,7 +578,6 @@ public class MainActivity extends Activity {
         WordGridView view = new WordGridView(this, s.words, s.no.hashCode(), word -> {
             found[word] = true;
             show.run();
-            speak(s.words[word].toLowerCase(Locale.US));
             if (++count[0] == s.words.length) celebrate(s, "words");
         });
         LinearLayout side = split(body, view);
@@ -657,14 +598,12 @@ public class MainActivity extends Activity {
         List<String> options = new ArrayList<>();
         Collections.addAll(options, s.choices);
         Collections.shuffle(options);
-        final Button hear = Ui.button(this, "Hear the verse", Ui.WHITE, v -> speak(s.kjv));
         for (final String option : options) {
             final Button b = Ui.button(this, option, Ui.SKY, null);
             b.setOnClickListener(v -> {
                 if (option.equals(s.blank)) {
                     words(t, s.kjv);
                     Ui.paint(b, this, Ui.LEAF);
-                    hear.setVisibility(View.VISIBLE);
                     celebrate(s, "verse");
                 } else {
                     Ui.paint(b, this, Ui.CORAL);
@@ -673,8 +612,6 @@ public class MainActivity extends Activity {
             });
             col.addView(b, Ui.wide(this, 10));
         }
-        hear.setVisibility(View.GONE);
-        col.addView(hear, Ui.wide(this, 16));
     }
 
     private void quiz(final Data.Story s) {
@@ -684,7 +621,6 @@ public class MainActivity extends Activity {
 
     private void question(final Data.Story s, final LinearLayout col, final int at, final int score) {
         col.removeAllViews();
-        hush();
         if (at >= s.quiz.length) {
             LinearLayout c = card(col, 12);
             c.addView(ArtView.icon(this, "star"), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(120)));
@@ -702,13 +638,9 @@ public class MainActivity extends Activity {
         TextView t = Ui.heading(this, q.q, 22);
         words(t, q.q);
         c.addView(t, Ui.wide(this, 4));
-        final Button aloud = Ui.button(this, "Read to me", Ui.WHITE, null);
-        col.addView(aloud, Ui.wide(this, 8));
         final List<String> options = new ArrayList<>();
         Collections.addAll(options, q.answers);
         Collections.shuffle(options);
-        // read the choices in the order shown, so the voice never gives the answer away
-        aloud.setOnClickListener(v -> speak(q.q + ". " + options.get(0) + ". " + options.get(1) + ". Or, " + options.get(2) + "."));
         final boolean[] missed = {false}, solved = {false};
         final TextView feedback = Ui.heading(this, "", 18);
         final Button next = Ui.button(this, "Next", Ui.LEAF, null);
@@ -738,35 +670,20 @@ public class MainActivity extends Activity {
     // ---------- journal ----------
     private File drawing(Data.Story s) { return new File(getFilesDir(), "journal_" + s.no + ".png"); }
 
+    private File ink(Data.Story s) { return new File(getFilesDir(), "journal_" + s.no + "_ink.png"); }
+
+    private static void save(Bitmap b, File file) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
     private void journal(final Data.Story s) {
         LinearLayout col = scroll(screen("My Journal", s.title, Ui.LEAF));
         col.setFocusableInTouchMode(true);   // keeps the keyboard closed until the child taps the box
         col.requestFocus();
         final String[] sticker = {prefs.getString("j_" + s.no + "_sticker", "star")};
         final String savedText = prefs.getString("j_" + s.no + "_text", "");
-
-        LinearLayout a = card(col, 8);
-        a.addView(Ui.heading(this, "Choose a sticker", 17));
-        LinearLayout row = Ui.row(this);
-        final LinearLayout[] holders = new LinearLayout[STICKERS.length];
-        final Runnable ring = () -> {
-            for (int i = 0; i < STICKERS.length; i++) {
-                boolean on = STICKERS[i].equals(sticker[0]);
-                holders[i].setBackground(Ui.round(on ? 0xFFFFE9A8 : 0xFFF2F4FA, dp(14)));
-            }
-        };
-        for (int i = 0; i < STICKERS.length; i++) {
-            final String name = STICKERS[i];
-            LinearLayout h = Ui.column(this);
-            h.setPadding(dp(4), dp(4), dp(4), dp(4));
-            h.addView(ArtView.icon(this, name), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-            h.setContentDescription(name + " sticker");
-            h.setOnClickListener(v -> { sticker[0] = name; ring.run(); });
-            holders[i] = h;
-            row.addView(h, Ui.share(this, 2));
-        }
-        ring.run();
-        a.addView(row, Ui.wide(this, 6));
 
         LinearLayout v = card(col, 10);
         v.addView(Ui.text(this, "My memory verse", 13, Ui.SOFT));
@@ -776,11 +693,30 @@ public class MainActivity extends Activity {
         v.addView(Ui.text(this, s.vref + " (KJV)", 13, Ui.SOFT));
 
         LinearLayout d = card(col, 10);
-        d.addView(Ui.heading(this, "My drawing", 17));
-        Bitmap earlier = drawing(s).exists() ? BitmapFactory.decodeFile(drawing(s).getPath()) : null;
-        final DrawPadView pad = new DrawPadView(this, earlier);
+        d.addView(Ui.heading(this, "My drawing and stickers", 17));
+        File from = ink(s).exists() ? ink(s) : drawing(s);
+        Bitmap earlier = from.exists() ? BitmapFactory.decodeFile(from.getPath()) : null;
+        final DrawPadView pad = new DrawPadView(this, earlier, prefs.getString("j_" + s.no + "_placed", ""));
         pad.setBackground(Ui.round(0xFFC9D2F0, dp(8)));
         d.addView(pad, Ui.wide(this, 6));
+        d.addView(Ui.text(this, "Tap a sticker to put it on your page, then drag it where you like. Drag it off the page to take it away.", 14, Ui.SOFT), Ui.wide(this, 6));
+        LinearLayout row = null;
+        for (int i = 0; i < STICKERS.length; i++) {
+            if (i % 6 == 0) {
+                row = Ui.row(this);
+                d.addView(row, Ui.wide(this, 4));
+            }
+            final String name = STICKERS[i];
+            LinearLayout h = Ui.column(this);
+            h.setPadding(dp(4), dp(4), dp(4), dp(4));
+            h.setBackground(Ui.round(0xFFF2F4FA, dp(14)));
+            h.addView(ArtView.icon(this, name), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+            h.setContentDescription("Add " + name + " sticker");
+            h.setClickable(true);
+            h.setFocusable(true);
+            h.setOnClickListener(x -> { sticker[0] = name; pad.add(name); });
+            row.addView(h, Ui.share(this, 2));
+        }
         LinearLayout inks = Ui.row(this);
         int[] colours = {0xFF1F2A56, 0xFFE5484D, 0xFFFF9D42, 0xFFFFD84D, 0xFF5BBF6A, 0xFF4FB3E8, 0xFF8B6FD6, 0xFF8A5226};
         String[] inkNames = {"Dark blue", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Brown"};
@@ -795,7 +731,10 @@ public class MainActivity extends Activity {
             inks.addView(dot, p);
         }
         d.addView(inks, Ui.wide(this, 8));
-        d.addView(Ui.button(this, "Clear drawing", Ui.WHITE, x -> pad.clear()), Ui.wide(this, 8));
+        LinearLayout tools = Ui.row(this);
+        tools.addView(Ui.button(this, "Remove sticker", Ui.WHITE, x -> pad.removeSticker()), Ui.share(this, 3));
+        tools.addView(Ui.button(this, "Clear page", Ui.WHITE, x -> pad.clear()), Ui.share(this, 3));
+        d.addView(tools, Ui.wide(this, 8));
 
         LinearLayout w = card(col, 10);
         w.addView(Ui.heading(this, "What I learned", 17));
@@ -814,14 +753,15 @@ public class MainActivity extends Activity {
         col.addView(Ui.button(this, "Save to my journal", Ui.SUN, x -> {
             Editable text = own.getText();
             if (pad.changed()) {
-                try (FileOutputStream out = new FileOutputStream(drawing(s))) {
-                    pad.snapshot().compress(Bitmap.CompressFormat.PNG, 100, out);
+                try {
+                    save(pad.ink(), ink(s));
+                    save(pad.snapshot(), drawing(s));
                 } catch (IOException e) {
                     Toast.makeText(this, "The drawing could not be saved.", Toast.LENGTH_LONG).show();
                     return;
                 }
             }
-            prefs.edit().putString("j_" + s.no + "_sticker", sticker[0]).putString("j_" + s.no + "_text", text.toString().trim()).apply();
+            prefs.edit().putString("j_" + s.no + "_sticker", sticker[0]).putString("j_" + s.no + "_placed", pad.placed()).putString("j_" + s.no + "_text", text.toString().trim()).apply();
             done(s, "journal");
             Toast.makeText(this, "Saved in your journal.", Toast.LENGTH_SHORT).show();
             back();
