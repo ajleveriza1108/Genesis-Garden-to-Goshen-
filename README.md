@@ -1,9 +1,9 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.8.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, Exodus 1:1 to 6:13 in 9 stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.9.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
 
 ## Build
-Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.8.0.aab` (for Google Play) and `dist/TreasureRoadBible-1.8.0.apk` (to try on a phone), signed with your upload key.
+Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.9.0.aab` (for Google Play) and `dist/TreasureRoadBible-1.9.0.apk` (to try on a phone), signed with your upload key.
 
 The upload key is kept outside this folder, in `D:\Android Project\Garden-Signing`. Back it up with its password. Never upload it anywhere public.
 
@@ -31,6 +31,13 @@ New name (Treasure Road Bible), new icon, app ID `com.ajleveriza.treasureroad`, 
 Second book: The Parables of Jesus (38 parables in 8 groups), with all the story activities, a map, 39 weekly lessons and 10 DVBS days. Buttons on Home, Map, Games and both planners switch between the books.
 
 The words of Jesus are in red. The KJV file used to build the text does not mark them, so they were marked verse by verse; narration stays black. Genesis has none, except two verses quoted under "Points to Jesus" in the lesson plans (Matthew 24:37 and John 1:51).
+
+## 1.9.0
+
+- Exodus is complete, chapters 1 to 40, in 37 stories with 10 DVBS days. Long laws and building details are told briefly.
+- Exodus 21:1-22:20 and 32:25-29 are in the Grown-ups corner for teachers to read first.
+- BUILD.bat also takes the ZIPs of Treasure Road Genesis 2 (the rest of Genesis) and Treasure Road Exodus 2 (Exodus 37.1-1 to 45.2-2). The last 28 Exodus pictures are still to be painted and use the built-in drawings.
+- Pictures are saved smaller (1200 px wide) to keep the download small.
 
 ## 1.8.0
 

@@ -21,10 +21,13 @@ final class JourneyView extends View {
             "Jacob and Esau", "Jacob's ladder", "Jacob's family", "Brothers make peace", "Joseph's coat", "Joseph in prison", "Before Pharaoh",
             "Brothers in Egypt", "I am Joseph", "The blessings",
             "Seeds and treasure", "Lost and found", "Love and mercy", "Prayer", "Wise living", "God invites", "Be ready", "Older children",
-            "A baby in the river", "Moses in Midian", "The burning bush", "Let my people go"};
+            "A baby in the river", "Moses in Midian", "The burning bush", "Let my people go",
+            "Signs in Egypt", "Hail and darkness", "The Passover", "Through the sea", "Bread and water", "Helping hands",
+            "Mount Sinai", "God's covenant", "A house for God", "The golden calf", "God's glory"};
     private static final String[] ICONS = {"sun", "tree", "altar", "ark", "rainbow", "tower", "camel", "sheep", "star", "well", "tent", "baby", "mountain", "cup", "bread", "ladder", "heart", "dove", "manycoat", "door", "wheat", "sack", "crown", "lion",
             "chest", "sheep", "heart", "temple", "house", "table", "lamp", "scroll",
-            "baby", "well", "bush", "sceptre"};
+            "baby", "well", "bush", "sceptre",
+            "snake", "cloud", "door", "sea", "bread", "rock", "mountain", "scroll", "tent", "cow", "lamp"};
     static final int OPEN = ICONS.length;
 
     private final Listener listener;

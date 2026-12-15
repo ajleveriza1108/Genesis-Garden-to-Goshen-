@@ -185,14 +185,14 @@ public class MainActivity extends Activity {
     private static final int[] ORDER = {0, 2, 1};
     private static final String[][] PARTS = {{"Beginnings", "Abraham", "Jacob", "Joseph"},
             {"Seeds and Treasure", "Lost and Found", "Love and Mercy", "Prayer", "Wise Living", "God Invites", "Be Ready", "Older Children"},
-            {"Moses Is Called"}};
+            {"Moses Is Called", "The Plagues", "Out of Egypt", "In the Wilderness", "At Mount Sinai", "God's House"}};
     private static final String[][] PART_LINES = {{"Creation to Babel", "God's promise", "God is with you", "God meant it for good"},
             {"God's kingdom grows", "God looks for us", "Be kind and forgive", "Come to God humbly", "Choose what is right", "Come to the feast", "Watch for Jesus", "Ages 10 to 15"},
-            {"Exodus 1 to 6"}};
+            {"Exodus 1 to 6", "Exodus 6 to 11", "Exodus 12 to 15", "Exodus 15 to 18", "Exodus 19 to 24", "Exodus 25 to 40"}};
     private static final String[][] PART_ICONS = {{"rainbow", "tent", "sheep", "manycoat"},
             {"chest", "sheep", "heart", "temple", "house", "table", "lamp", "scroll"},
-            {"baby"}};
-    private static final int[][] PART_STOPS = {{0, 6, 14, 18, 24}, {24, 25, 26, 27, 28, 29, 30, 31, 32}, {32, 36}};
+            {"baby", "snake", "door", "well", "mountain", "lamp"}};
+    private static final int[][] PART_STOPS = {{0, 6, 14, 18, 24}, {24, 25, 26, 27, 28, 29, 30, 31, 32}, {32, 36, 38, 40, 42, 44, 47}};
 
     private int book() { return prefs.getInt("book", 0); }
 
@@ -664,12 +664,17 @@ public class MainActivity extends Activity {
         readButton(note(col, "Teacher only: Exodus 4:24–26", "On the way to Egypt.\nLesson: God’s commands are not to be neglected.\n\n"
                 + "Zipporah circumcises her son and the danger to Moses passes. Many teachers understand that the sign of God’s covenant had been neglected "
                 + "(Genesis 17:10–14). Study it yourself; it is not a children’s lesson."), "Exodus 4:24–26");
+        readButton(note(col, "Teacher only: Exodus 21:1–22:20", "Laws for ancient Israel about servants, injuries, stealing and serious sins.\nLesson: God cares about justice.\n\n"
+                + "Some of these laws are not suited to young children. Study them yourself before teaching Exodus 20 to 23."), "Exodus 21:1–22:20");
+        readButton(note(col, "Teacher only: Exodus 32:25–29", "After the golden calf, the sons of Levi stand with Moses and judgment falls.\nLesson: Sin is serious, and we must choose the LORD’s side.\n\n"
+                + "Teach the golden calf and Moses’ prayer to children; keep the details of the judgment for older learners."), "Exodus 32:25–29");
         note(col, "Parables to teach with care", "The Unjust Steward: Jesus praised wise planning, never cheating.\n\n"
                 + "The Wicked Husbandmen and The Marriage Feast speak of judgment. Teach them with God's patience and invitation.\n\n"
                 + "The Rich Man and Lazarus: best for ages 10 to 15. Some teachers hold it is a true account, since Jesus names Lazarus.");
-        note(col, "About", "Treasure Road Bible\nVersion 1.8.0\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
+        note(col, "About", "Treasure Road Bible\nVersion 1.9.0\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
                 + "The verses left out for children are in this Grown-ups corner, so the whole book is here.\n\n"
-                + "Exodus: Out of Egypt\nExodus 1:1 to 6:13 in " + shelf(2).size() + " stories. More of Exodus is coming.\n\n"
+                + "Exodus: Out of Egypt\nExodus 1–40 in " + shelf(2).size() + " stories. "
+                + "The laws and building details that are long for children are told briefly.\n\n"
                 + "The Parables of Jesus\n" + shelf(1).size() + " parables. The words of Jesus are printed in red.\n\n"
                 + "Maps: Natural Earth (public domain). Rivers and coasts are drawn as they are today. A story has no map when its place is not certain.\n\n"
                 + "Scripture: King James Version.\nStory words are written simply for children. Always read the Bible passage too.\n\n"
@@ -827,7 +832,7 @@ public class MainActivity extends Activity {
                 again();
             });
 
-        // Thirteen weeks to a quarter: four quarters of Genesis, three terms of parables, one term of Exodus so far.
+        // Thirteen weeks to a quarter: four quarters of Genesis, three terms of parables, three of Exodus.
         final int terms = (lessons.length + 12) / 13;
         if (quarter < 0 || quarter >= terms) {   // open at the coming lesson
             quarter = 0;
