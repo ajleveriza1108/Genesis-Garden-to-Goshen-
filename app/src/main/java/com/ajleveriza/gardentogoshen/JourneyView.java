@@ -12,7 +12,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 
-/** A story map: stops along a winding path. Stops 0-23 are Genesis, 24-31 the parables. */
+/** A story map: stops along a winding path. Stops 0-23 are Genesis, 24-31 the parables, 32-35 Exodus. */
 final class JourneyView extends View {
     interface Listener { void onStop(int stop); }
 
@@ -20,9 +20,11 @@ final class JourneyView extends View {
             "God calls Abram", "Abram and Lot", "Count the stars", "Hagar", "Three visitors", "Isaac is born", "Abraham and Isaac", "A wife for Isaac",
             "Jacob and Esau", "Jacob's ladder", "Jacob's family", "Brothers make peace", "Joseph's coat", "Joseph in prison", "Before Pharaoh",
             "Brothers in Egypt", "I am Joseph", "The blessings",
-            "Seeds and treasure", "Lost and found", "Love and mercy", "Prayer", "Wise living", "God invites", "Be ready", "Older children"};
+            "Seeds and treasure", "Lost and found", "Love and mercy", "Prayer", "Wise living", "God invites", "Be ready", "Older children",
+            "A baby in the river", "Moses in Midian", "The burning bush", "Let my people go"};
     private static final String[] ICONS = {"sun", "tree", "altar", "ark", "rainbow", "tower", "camel", "sheep", "star", "well", "tent", "baby", "mountain", "cup", "bread", "ladder", "heart", "dove", "manycoat", "door", "wheat", "sack", "crown", "lion",
-            "chest", "sheep", "heart", "temple", "house", "table", "lamp", "scroll"};
+            "chest", "sheep", "heart", "temple", "house", "table", "lamp", "scroll",
+            "baby", "well", "bush", "sceptre"};
     static final int OPEN = ICONS.length;
 
     private final Listener listener;
@@ -45,11 +47,14 @@ final class JourneyView extends View {
     }
 
     static int colour(int stop) {
+        if (stop >= Data.EXODUS_FIRST) return EXODUS_COLOURS[(stop - Data.EXODUS_FIRST) % EXODUS_COLOURS.length];
         if (stop >= Data.GENESIS_STOPS) return PARABLE_COLOURS[(stop - Data.GENESIS_STOPS) % PARABLE_COLOURS.length];
         return stop < 6 ? Ui.SKY : stop < 14 ? Ui.LEAF : stop < 18 ? Ui.CORAL : Ui.SUN;
     }
 
     private static final int[] PARABLE_COLOURS = {Ui.LEAF, Ui.SKY, Ui.BERRY, Ui.GRAPE, Ui.SUN, Ui.CORAL, Ui.SKY, Ui.LEAF};
+
+    private static final int[] EXODUS_COLOURS = {Ui.SKY, Ui.SUN, Ui.CORAL, Ui.LEAF};
 
     private int columns(int width) { return width >= Ui.dp(getContext(), 600) ? 6 : 4; }
 

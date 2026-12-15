@@ -1,9 +1,9 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.7.1 has two books: all of Genesis, chapters 1 to 50, in 83 children's stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.8.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, Exodus 1:1 to 6:13 in 9 stories, and 38 parables of Jesus, with every story unlocked.
 
 ## Build
-Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.7.1.aab` (for Google Play) and `dist/TreasureRoadBible-1.7.1.apk` (to try on a phone), signed with your upload key.
+Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.8.0.aab` (for Google Play) and `dist/TreasureRoadBible-1.8.0.apk` (to try on a phone), signed with your upload key.
 
 The upload key is kept outside this folder, in `D:\Android Project\Garden-Signing`. Back it up with its password. Never upload it anywhere public.
 
@@ -31,6 +31,13 @@ New name (Treasure Road Bible), new icon, app ID `com.ajleveriza.treasureroad`, 
 Second book: The Parables of Jesus (38 parables in 8 groups), with all the story activities, a map, 39 weekly lessons and 10 DVBS days. Buttons on Home, Map, Games and both planners switch between the books.
 
 The words of Jesus are in red. The KJV file used to build the text does not mark them, so they were marked verse by verse; narration stays black. Genesis has none, except two verses quoted under "Points to Jesus" in the lesson plans (Matthew 24:37 and John 1:51).
+
+## 1.8.0
+
+- Third book: Exodus 1:1 to 6:13 (9 stories, 38 felt pictures, 9 weekly lessons, 9 DVBS days). Exodus 4:24-26 is in the Grown-ups corner.
+- Every story starts with a card: People, Place, a map and What we will learn. Teacher lessons have the same card at the top.
+- One map (`assets/map.json`, Natural Earth, public domain) is drawn in the app, with present-day coasts and rivers. Stories whose place is not certain have no map.
+- BUILD.bat also takes the ZIP of Treasure Road Exodus 1.
 
 ## 1.7.1
 

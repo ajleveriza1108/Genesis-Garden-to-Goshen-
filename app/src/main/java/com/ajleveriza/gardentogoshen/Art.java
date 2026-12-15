@@ -123,6 +123,8 @@ public final class Art {
             case "temple": a.temple(50, 50, 46); break;
             case "vine": a.vine(50, 48, 48); break;
             case "wall": a.wall(50, 56, 84); break;
+            case "bush": a.bush(50, 56, 44); break;
+            case "sceptre": a.sceptre(50, 50, 40); break;
             default: throw new IllegalArgumentException("No picture for " + name);
         }
     }
