@@ -36,7 +36,8 @@ The words of Jesus are in red. The KJV file used to build the text does not mark
 
 - Exodus is complete, chapters 1 to 40, in 37 stories with 10 DVBS days. Long laws and building details are told briefly.
 - Exodus 21:1-22:20 and 32:25-29 are in the Grown-ups corner for teachers to read first.
-- BUILD.bat also takes the ZIPs of Treasure Road Genesis 2 (the rest of Genesis) and Treasure Road Exodus 2 (Exodus 37.1-1 to 45.2-2). The last 28 Exodus pictures are still to be painted and use the built-in drawings.
+- BUILD.bat also takes the ZIPs of Treasure Road Genesis 2 (the rest of Genesis), Treasure Road Exodus 2 (Exodus 37.1-1 to 45.2-2) and Treasure Road Exodus 3 (Exodus 45.2-3 to 47.3-4), so every Exodus page has a painted picture.
+- Four pictures were repainted on 16 December 2026 (9.2-1, 9.2-3, 10.1-3 and 35.3-3). BUILD.bat moves the old copies to art_old and asks for two new ZIPs: Treasure Road Exodus 1 and Treasure Road Genesis Fixes.
 - Pictures are saved smaller (1200 px wide) to keep the download small.
 
 ## 1.8.0
