@@ -2,8 +2,16 @@
 
 A Bible story app for children (King James Version). Version 1.9.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
 
+## 1.9.1 - adaptive display update
+
+- Compact windows retain bottom navigation; expanded or short wide windows use a left navigation rail.
+- Home and game grids adapt to width; wide story hubs show artwork and activities side by side.
+- Reader, map and games adapt their two panes to measured space without restarting the active activity on rotation.
+- Smaller landscape header and less crowded drawing controls. Existing Bible content and progress keys are unchanged.
+- This is a layout-only update; device testing is required before publishing.
+
 ## Build
-Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.9.0.aab` (for Google Play) and `dist/TreasureRoadBible-1.9.0.apk` (to try on a phone), signed with your upload key.
+Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.9.1.aab` (for Google Play) and `dist/TreasureRoadBible-1.9.1.apk` (to try on a phone), signed with your upload key.
 
 The upload key is kept outside this folder, in `D:\Android Project\Garden-Signing`. Back it up with its password. Never upload it anywhere public.
 

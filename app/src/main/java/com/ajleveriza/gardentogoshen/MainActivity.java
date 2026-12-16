@@ -206,9 +206,15 @@ public class MainActivity extends Activity {
 
     /** Two buttons that choose which book is showing. key is the setting that remembers the choice. */
     private void bookSwitch(LinearLayout col, final String key) {
-        LinearLayout row = Ui.row(this);
+        LinearLayout row = null;
         final int on = prefs.getInt(key, 0);
+        int across = windowWidth() < 360 ? 2 : 3;
+        int index = 0;
         for (final int pick : ORDER) {
+            if (index++ % across == 0) {
+                row = Ui.row(this);
+                col.addView(row, Ui.wide(this, 6));
+            }
             Button b = Ui.button(this, BOOKS[pick], on == pick ? Ui.SUN : Ui.WHITE, v -> {
                 if (prefs.getInt(key, 0) == pick) return;
                 prefs.edit().putInt(key, pick).apply();
@@ -219,15 +225,31 @@ public class MainActivity extends Activity {
             });
             b.setTextSize(15);
             b.setSelected(on == pick);
-            row.addView(b, Ui.share(this, 4));
+            b.setPadding(dp(6), dp(8), dp(6), dp(10));
+            row.addView(b, Ui.share(this, 3));
         }
-        col.addView(row, Ui.wide(this, 6));
+        while (index++ % across != 0) row.addView(new View(this), Ui.share(this, 3));
     }
 
     // ---------- layout helpers ----------
     private int dp(float v) { return Ui.dp(this, v); }
 
-    private boolean tablet() { return getResources().getConfiguration().screenWidthDp >= 600; }
+    private int windowWidth() { return getResources().getConfiguration().screenWidthDp; }
+    private int windowHeight() { return getResources().getConfiguration().screenHeightDp; }
+    private boolean tablet() { return windowWidth() >= 600; }
+    private boolean navRail() { return Adaptive.rail(windowWidth(), windowHeight()); }
+    private int tabWidth() { return Adaptive.contentWidth(Math.max(0, windowWidth() - (navRail() ? 88 : 0))) - 24; }
+    private int gridColumns(int max) { return Adaptive.columns(tabWidth(), max); }
+
+    /** Keep readable text from stretching across an entire tablet or desktop. */
+    private LinearLayout cappedColumn(int maxDp) {
+        return new LinearLayout(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                if (MeasureSpec.getSize(wSpec) > dp(maxDp)) wSpec = MeasureSpec.makeMeasureSpec(dp(maxDp), MeasureSpec.EXACTLY);
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
+    }
 
     /** Header with a back button; returns the area below it. */
     private LinearLayout screen(String title, String subtitle, int accent) {
@@ -235,7 +257,22 @@ public class MainActivity extends Activity {
         saveScroll();
         root.removeAllViews();
         LinearLayout page = Ui.column(this);
-        LinearLayout bar = Ui.row(this);
+        LinearLayout bar = new LinearLayout(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                boolean compact = windowHeight() < 480;
+                int bottom = dp(compact ? 4 : 12);
+                int top = dp(compact ? 4 : 8);
+                if (getPaddingTop() != top || getPaddingBottom() != bottom)
+                    setPadding(dp(10), top, dp(14), bottom);
+                if (getChildCount() > 0) {
+                    View child = getChildAt(0);
+                    child.getLayoutParams().height = dp(compact ? 48 : 60);
+                }
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         float r = dp(26);
         android.graphics.drawable.GradientDrawable back = Ui.gradient(Ui.mix(accent, Ui.WHITE, .2f), accent, 0);
         back.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
@@ -244,7 +281,9 @@ public class MainActivity extends Activity {
         bar.setPadding(dp(10), dp(8), dp(14), dp(12));
         Button b = Ui.button(this, "‹", Ui.WHITE, v -> back());
         b.setTextSize(28);
-        b.setPadding(0, 0, 0, dp(8));
+        b.setPadding(0, 0, 0, dp(4));
+        b.setMinimumHeight(dp(48));
+        b.setMinHeight(dp(48));
         b.setContentDescription("Back");
         bar.addView(b, new LinearLayout.LayoutParams(dp(56), dp(60)));
         LinearLayout names = Ui.column(this);
@@ -260,16 +299,13 @@ public class MainActivity extends Activity {
     }
 
     /** A scrolling column that stays a comfortable width on tablets. */
-    private LinearLayout scroll(LinearLayout body) {
+    private LinearLayout scroll(LinearLayout body) { return scroll(body, 720); }
+
+    private LinearLayout scroll(LinearLayout body, int maxDp) {
         ScrollView sv = new ScrollView(this);
         sv.setClipToPadding(false);
         FrameLayout holder = new FrameLayout(this);
-        LinearLayout col = new LinearLayout(this) {
-            @Override protected void onMeasure(int wSpec, int hSpec) {
-                if (MeasureSpec.getSize(wSpec) > dp(720)) wSpec = MeasureSpec.makeMeasureSpec(dp(720), MeasureSpec.EXACTLY);
-                super.onMeasure(wSpec, hSpec);
-            }
-        };
+        LinearLayout col = cappedColumn(maxDp);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), dp(6), dp(14), dp(24));
         holder.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
@@ -280,7 +316,7 @@ public class MainActivity extends Activity {
 
     /** Picture or game above (or beside) its controls; returns the controls column. */
     private LinearLayout split(LinearLayout body, View main) {
-        Split s = new Split(this);
+        Split s = new Split(this, main instanceof ArtView || main instanceof MapView);
         LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         m.setMargins(dp(8), dp(8), dp(8), dp(4));
         s.addView(main, m);
@@ -350,6 +386,8 @@ public class MainActivity extends Activity {
         saveScroll();
         reflow = true;
         root.removeAllViews();
+        final boolean rail = navRail();
+        final boolean shortWindow = windowHeight() < 480;
         LinearLayout page = Ui.column(this);
         LinearLayout bar = Ui.row(this);
         float r = dp(28);
@@ -357,10 +395,10 @@ public class MainActivity extends Activity {
         sky.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
         bar.setBackground(sky);
         bar.setElevation(dp(4));
-        bar.setPadding(dp(18), dp(10), dp(12), dp(14));
+        bar.setPadding(dp(rail ? 12 : 16), dp(shortWindow ? 4 : 10), dp(10), dp(shortWindow ? 4 : 14));
         LinearLayout names = Ui.column(this);
-        names.addView(Ui.text(this, small, 14, Ui.NAVY));
-        names.addView(Ui.heading(this, title, tablet() ? 28 : 20));
+        if (!shortWindow) names.addView(Ui.text(this, small, 14, Ui.NAVY));
+        names.addView(Ui.heading(this, title, tabWidth() >= 600 ? 28 : 20));
         bar.addView(names, Ui.share(this, 0));
         if (tab == 0) {
             Button adults = Ui.button(this, "Grown-ups", Ui.WHITE, v -> gate());
@@ -373,19 +411,15 @@ public class MainActivity extends Activity {
 
         final ScrollView sv = new ScrollView(this);
         FrameLayout holder = new FrameLayout(this);
-        LinearLayout col = new LinearLayout(this) {
-            @Override protected void onMeasure(int wSpec, int hSpec) {
-                if (MeasureSpec.getSize(wSpec) > dp(960)) wSpec = MeasureSpec.makeMeasureSpec(dp(960), MeasureSpec.EXACTLY);
-                super.onMeasure(wSpec, hSpec);
-            }
-        };
+        LinearLayout col = cappedColumn(1200);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(12), dp(6), dp(12), dp(20));
         holder.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
         sv.addView(holder);
         page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        LinearLayout nav = Ui.row(this);
+        LinearLayout nav = rail ? Ui.column(this) : Ui.row(this);
+        nav.setGravity(Gravity.CENTER);
         nav.setBackgroundColor(Ui.WHITE);
         nav.setElevation(dp(8));
         nav.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -404,10 +438,23 @@ public class MainActivity extends Activity {
             item.setContentDescription(TABS[i]);
             item.setSelected(i == tab);
             item.setOnClickListener(v -> openTab(to));
-            nav.addView(item, Ui.share(this, 2));
+            item.setMinimumHeight(dp(48));
+            if (rail) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+                p.setMargins(0, dp(2), 0, dp(2));
+                nav.addView(item, p);
+            } else nav.addView(item, Ui.share(this, 2));
         }
-        page.addView(nav, Ui.wide(this, 0));
-        root.addView(page);
+        if (rail) {
+            LinearLayout shell = Ui.row(this);
+            shell.setGravity(Gravity.TOP);
+            shell.addView(nav, new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.MATCH_PARENT));
+            shell.addView(page, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            root.addView(shell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            page.addView(nav, Ui.wide(this, 0));
+            root.addView(page);
+        }
 
         tabView = sv;
         tabShown = tab;
@@ -459,18 +506,19 @@ public class MainActivity extends Activity {
         stars.addView(count, Ui.share(this, 0));
         stars.addView(Ui.text(this, left == 0 ? "You read them all!" : left + " to go", 13, Ui.SOFT));
 
-        final boolean wide = getResources().getConfiguration().screenWidthDp >= 840;
-        final int shot = wide ? 196 : tablet() ? 232 : 136;
+        final boolean wide = tabWidth() >= 840;
+        final boolean narrow = tabWidth() < 340;
+        final int shot = wide ? 196 : Math.min(232, Math.max(96, tabWidth() * 36 / 100));
         final Data.Story next = upNext(shelf);
         LinearLayout cont = Ui.card(this);
-        cont.setOrientation(LinearLayout.HORIZONTAL);
+        cont.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         cont.setGravity(Gravity.CENTER_VERTICAL);
         cont.setPadding(dp(10), dp(10), dp(12), dp(12));
         int face = face(next);
         cont.addView(ArtView.scene(this, next.pages[face].art, next.pages[face].pic, 800),
-                new LinearLayout.LayoutParams(dp(shot), dp(shot * 3 / 4)));
+                narrow ? Ui.wide(this, 0) : new LinearLayout.LayoutParams(dp(shot), dp(shot * 3 / 4)));
         LinearLayout words = Ui.column(this);
-        words.setPadding(dp(12), 0, 0, 0);
+        words.setPadding(narrow ? 0 : dp(12), narrow ? dp(8) : 0, 0, 0);
         String last = prefs.getString(lastKey(shelf), "");
         words.addView(Ui.text(this, last.isEmpty() ? "Start here" : last.equals(next.no) ? "Keep reading" : "Next story", 13, Ui.SOFT));
         words.addView(Ui.heading(this, next.title, tablet() ? 22 : 18));
@@ -479,7 +527,7 @@ public class MainActivity extends Activity {
             go(() -> hub(next));
             open(next, "read");
         }), Ui.wide(this, 6));
-        cont.addView(words, Ui.share(this, 0));
+        cont.addView(words, narrow ? Ui.wide(this, 0) : Ui.share(this, 0));
         cont.setOnClickListener(v -> go(() -> hub(next)));
 
         Data.Story today = list.get(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % list.size());
@@ -506,7 +554,7 @@ public class MainActivity extends Activity {
         }
 
         col.addView(Ui.heading(this, shelf == 1 ? "Stories Jesus told" : "Choose your adventure", 18), Ui.wide(this, 12));
-        int across = tablet() ? 4 : 2;
+        int across = gridColumns(5);
         LinearLayout grid = null;
         for (int i = 0; i < PARTS[shelf].length; i++) {
             if (i % across == 0) {
@@ -515,11 +563,15 @@ public class MainActivity extends Activity {
             }
             grid.addView(partTile(shelf, i), Ui.share(this, 4));
         }
+        for (int i = PARTS[shelf].length; i % across != 0; i++) grid.addView(new View(this), Ui.share(this, 4));
 
         col.addView(Ui.heading(this, "Play a game", 18), Ui.wide(this, 10));
-        LinearLayout row = Ui.row(this);
-        for (int i = 0; i < 4; i++) row.addView(gameTile(GAMES[i], true), Ui.share(this, 3));
-        col.addView(row, Ui.wide(this, 2));
+        int quickAcross = tabWidth() < 400 ? 2 : 4;
+        LinearLayout row = null;
+        for (int i = 0; i < 4; i++) {
+            if (i % quickAcross == 0) { row = Ui.row(this); col.addView(row, Ui.wide(this, 2)); }
+            row.addView(gameTile(GAMES[i], true), Ui.share(this, 3));
+        }
 
         if (!wide) col.addView(verse, Ui.wide(this, 12));
     }
@@ -601,7 +653,7 @@ public class MainActivity extends Activity {
         LinearLayout col = tabScreen(2, "Each tap picks a story for you", "Games");
         bookSwitch(col, "book");
         col.addView(Ui.button(this, "Sword Drill: a class game", Ui.SKY, v -> go(this::swordDrill)), Ui.wide(this, 6));
-        int across = tablet() ? 4 : 2;
+        int across = gridColumns(5);
         LinearLayout grid = null;
         for (int i = 0; i < GAMES.length; i++) {
             if (i % across == 0) {
@@ -995,21 +1047,33 @@ public class MainActivity extends Activity {
 
     private void hub(final Data.Story s) {
         prefs.edit().putString(lastKey(s.book()), s.no).putInt("book", s.book()).apply();
-        LinearLayout col = scroll(screen(s.title, s.where + (s.age.isEmpty() ? "" : "  •  ages " + s.age), JourneyView.colour(s.stop())));
+        boolean wideHub = windowWidth() >= 840;
+        LinearLayout col = scroll(screen(s.title, s.where + (s.age.isEmpty() ? "" : "  •  ages " + s.age), JourneyView.colour(s.stop())), wideHub ? 1200 : 720);
         reflow = true;
+        LinearLayout intro = col;
+        LinearLayout activities = col;
+        if (wideHub) {
+            LinearLayout two = Ui.row(this);
+            two.setGravity(Gravity.TOP);
+            intro = Ui.column(this);
+            activities = Ui.column(this);
+            two.addView(intro, Ui.share(this, 6));
+            two.addView(activities, Ui.share(this, 6));
+            col.addView(two, Ui.wide(this, 0));
+        }
         int cover = face(s);
-        col.addView(ArtView.scene(this, s.pages[cover].art, s.pages[cover].pic, 1200), Ui.wide(this, 8));
-        LinearLayout lesson = card(col, 12);
+        intro.addView(ArtView.scene(this, s.pages[cover].art, s.pages[cover].pic, 1200), Ui.wide(this, 8));
+        LinearLayout lesson = card(intro, 12);
         lesson.addView(Ui.text(this, "The lesson", 13, Ui.SOFT));
         TextView t = Ui.heading(this, s.lesson, 20);
         words(t, s.lesson, s.book());
         lesson.addView(t);
         LinearLayout grid = null;
-        int across = tablet() ? 3 : 2;
+        int across = wideHub ? Adaptive.columns(Math.min(windowWidth(), 1200) / 2 - 40, 3) : Adaptive.columns(Math.min(windowWidth(), 720) - 28, 3);
         for (int i = 0; i < ACTIVITIES.length; i++) {
             if (i % across == 0) {
                 grid = Ui.row(this);
-                col.addView(grid, Ui.wide(this, i == 0 ? 10 : 0));
+                activities.addView(grid, Ui.wide(this, i == 0 ? 10 : 0));
             }
             final String key = ACTIVITIES[i];
             LinearLayout tile = Ui.column(this);
@@ -1026,10 +1090,10 @@ public class MainActivity extends Activity {
             grid.addView(tile, Ui.share(this, 4));
         }
         for (int i = ACTIVITIES.length; i % across != 0; i++) grid.addView(new View(this), Ui.share(this, 4));
-        col.addView(Ui.button(this, "Read it in the Bible (KJV)", Ui.WHITE, v -> go(() -> bible(s))), Ui.wide(this, 10));
+        activities.addView(Ui.button(this, "Read it in the Bible (KJV)", Ui.WHITE, v -> go(() -> bible(s))), Ui.wide(this, 10));
         final int after = at(s) + 1;
         if (after < data.stories.length && data.stories[after].book() == s.book())
-            col.addView(Ui.button(this, "Next story ›", Ui.LEAF, v -> {
+            activities.addView(Ui.button(this, "Next story ›", Ui.LEAF, v -> {
                 stack.remove(stack.size() - 1);
                 go(() -> hub(data.stories[after]));
             }), Ui.wide(this, 8));
@@ -1099,7 +1163,7 @@ public class MainActivity extends Activity {
         LinearLayout body = screen(s.title, end ? "The lesson" : "Page " + (readPage + 1) + " of " + s.pages.length, JourneyView.colour(s.stop()));
         LinearLayout side = split(body, ArtView.scene(this, s.pages[shown].art, s.pages[shown].pic, 1600));
         final CharSequence text = end ? quoted(s.lesson + "\n\n", s.kjv, s.red, "\n" + s.vref + " (KJV)") : s.pages[readPage].text;
-        TextView t = Ui.text(this, "", tablet() ? 24 : 19, Ui.NAVY);
+        TextView t = Ui.text(this, "", tablet() && windowHeight() >= 480 ? 22 : 19, Ui.NAVY);
         words(t, text, s.book());
         card(side, 0).addView(t);
         LinearLayout nav = Ui.row(this);
@@ -1287,7 +1351,7 @@ public class MainActivity extends Activity {
 
     private void swordDrill() {
         LinearLayout col = scroll(screen("Sword Drill", "A class game  •  King James Version", Ui.SKY));
-        reflow = true;
+        // Keep the current countdown and revealed verse when the window rotates.
         final Data.Lesson[] lessons = data.lessons[book()];
         if (drillOrder == null || drillOrder.length != lessons.length) drillOrder = Games.mixed(lessons.length, random);
         final Data.Lesson l = lessons[drillOrder[drillAt % drillOrder.length]];
@@ -1354,7 +1418,7 @@ public class MainActivity extends Activity {
         };
         LinearLayout row = null;
         for (int i = 0; i < palette.length; i++) {
-            if (i % 6 == 0) {
+            if (i % 4 == 0) {
                 row = Ui.row(this);
                 side.addView(row, Ui.wide(this, 4));
             }
@@ -1604,7 +1668,7 @@ public class MainActivity extends Activity {
         d.addView(Ui.text(this, "Tap a sticker to put it on your page, then drag it where you like. Drag it off the page to take it away.", 14, Ui.SOFT), Ui.wide(this, 6));
         LinearLayout row = null;
         for (int i = 0; i < STICKERS.length; i++) {
-            if (i % 6 == 0) {
+            if (i % 4 == 0) {
                 row = Ui.row(this);
                 d.addView(row, Ui.wide(this, 4));
             }
@@ -1619,20 +1683,20 @@ public class MainActivity extends Activity {
             h.setOnClickListener(x -> { sticker[0] = name; pad.add(name); });
             row.addView(h, Ui.share(this, 2));
         }
-        LinearLayout inks = Ui.row(this);
+        LinearLayout inks = null;
         int[] colours = {0xFF1F2A56, 0xFFE5484D, 0xFFFF9D42, 0xFFFFD84D, 0xFF5BBF6A, 0xFF4FB3E8, 0xFF8B6FD6, 0xFF8A5226};
         String[] inkNames = {"Dark blue", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Brown"};
         for (int i = 0; i < colours.length; i++) {
+            if (i % 4 == 0) { inks = Ui.row(this); d.addView(inks, Ui.wide(this, 8)); }
             final int colour = colours[i];
             View dot = new View(this);
             dot.setBackground(Ui.round(colour, dp(22)));
             dot.setContentDescription(inkNames[i]);
             dot.setOnClickListener(x -> pad.colour = colour);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
             p.setMargins(dp(3), 0, dp(3), 0);
             inks.addView(dot, p);
         }
-        d.addView(inks, Ui.wide(this, 8));
         LinearLayout tools = Ui.row(this);
         tools.addView(Ui.button(this, "Remove sticker", Ui.WHITE, x -> pad.removeSticker()), Ui.share(this, 3));
         tools.addView(Ui.button(this, "Clear page", Ui.WHITE, x -> pad.clear()), Ui.share(this, 3));
