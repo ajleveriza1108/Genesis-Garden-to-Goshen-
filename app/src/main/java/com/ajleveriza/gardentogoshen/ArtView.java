@@ -29,7 +29,13 @@ final class ArtView extends View {
     }
 
     static ArtView icon(Context c, String name) {
-        ArtView v = new ArtView(c, name, null, true);
+        ArtView v = new ArtView(c, name, IconAssets.picture(c, name, false), true);
+        v.setContentDescription(name);
+        return v;
+    }
+
+    static ArtView uiIcon(Context c, String name) {
+        ArtView v = new ArtView(c, name, IconAssets.picture(c, name, true), true);
         v.setContentDescription(name);
         return v;
     }
@@ -53,7 +59,8 @@ final class ArtView extends View {
         if (h > getHeight()) { h = getHeight(); w = h / r; }
         float x = (getWidth() - w) / 2, y = (getHeight() - h) / 2;
         if (icon) {
-            Art.icon(new CanvasPen(canvas, x, y, w / 100), spec, false);
+            if (painted != null) canvas.drawBitmap(painted, null, new RectF(x, y, x + w, y + h), paint);
+            else Art.icon(new CanvasPen(canvas, x, y, w / 100), spec, false);
             return;
         }
         box.set(x, y, x + w, y + h);

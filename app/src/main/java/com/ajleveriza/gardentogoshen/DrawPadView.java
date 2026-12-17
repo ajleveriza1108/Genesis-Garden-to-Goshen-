@@ -114,7 +114,7 @@ final class DrawPadView extends View {
     private void paintStickers(Canvas canvas, float w, float h) {
         float side = w * SIZE;
         for (Sticker s : stickers)
-            Art.icon(new CanvasPen(canvas, s.x * w - side / 2, s.y * h - side / 2, side / 100), s.name, false);
+            IconAssets.draw(getContext(), canvas, s.name, s.x * w - side / 2, s.y * h - side / 2, side, false);
     }
 
     /** The drawing without stickers, so that they can still be moved next time. */

@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
 
     // ---------- the four main screens: Home, Map, Games, My Journal ----------
     private static final String[] TABS = {"Home", "Map", "Games", "Journal"};
-    private static final String[] TAB_ICONS = {"sun", "tree", "star", "scroll"};
+    private static final String[] TAB_ICONS = {"home", "map", "games", "journal"};
     private static final String[] GAMES = {"felt", "scramble", "jigsaw", "order", "maze", "match", "words", "quiz", "verse", "trace", "color"};
 
     private void saveScroll() {
@@ -429,7 +429,7 @@ public class MainActivity extends Activity {
             item.setGravity(Gravity.CENTER);
             item.setPadding(0, dp(5), 0, dp(5));
             if (i == tab) item.setBackground(Ui.round(0xFFDDF1FF, dp(18)));
-            item.addView(ArtView.icon(this, TAB_ICONS[i]), new LinearLayout.LayoutParams(dp(30), dp(30)));
+            item.addView(ArtView.uiIcon(this, TAB_ICONS[i]), new LinearLayout.LayoutParams(dp(30), dp(30)));
             TextView label = Ui.heading(this, TABS[i], 13);
             label.setGravity(Gravity.CENTER);
             item.addView(label, Ui.wide(this, 0));
@@ -588,7 +588,7 @@ public class MainActivity extends Activity {
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
         tile.setBackground(Ui.raised(this, Ui.mix(colour, Ui.WHITE, .62f)));
         tile.setPadding(dp(8), dp(10), dp(8), dp(14));
-        tile.addView(ArtView.icon(this, PART_ICONS[shelf][part]), new LinearLayout.LayoutParams(dp(58), dp(58)));
+        tile.addView(ArtView.uiIcon(this, PART_ICONS[shelf][part]), new LinearLayout.LayoutParams(dp(58), dp(58)));
         for (TextView t : new TextView[]{Ui.heading(this, PARTS[shelf][part], 18), Ui.text(this, PART_LINES[shelf][part], 12, Ui.NAVY)}) {
             t.setGravity(Gravity.CENTER);
             tile.addView(t, Ui.wide(this, 0));
@@ -619,7 +619,7 @@ public class MainActivity extends Activity {
         tile.setBackground(Ui.raised(this, COLOURS[at]));
         tile.setPadding(dp(4), dp(10), dp(4), dp(14));
         int size = dp(small ? 40 : 66);
-        tile.addView(ArtView.icon(this, PICTURES[at]), new LinearLayout.LayoutParams(size, size));
+        tile.addView(ArtView.uiIcon(this, ACTIVITIES[at]), new LinearLayout.LayoutParams(size, size));
         TextView t = Ui.heading(this, label, small ? 14 : 17);
         t.setGravity(Gravity.CENTER);
         tile.addView(t, Ui.wide(this, 4));
@@ -636,8 +636,15 @@ public class MainActivity extends Activity {
         final int shelf = book();
         LinearLayout col = tabScreen(1, shelf == 0 ? "From the Garden to Goshen" : shelf == 1 ? "Stories Jesus told" : "Out of Egypt", "Story Map");
         bookSwitch(col, "book");
-        String banner = shelf == 1 ? "cover-parables" : shelf == 2 ? "35.1-2" : Data.picture(this, "cover", 1200) != null ? "cover" : "1.1-6";
-        col.addView(ArtView.scene(this, shelf == 0 ? COVER : shelf == 1 ? COVER_PARABLES : COVER_EXODUS, banner, 1200), Ui.wide(this, 8));
+        // A decorative cover must be real artwork, not the emergency line-art scene.
+        String[] covers = shelf == 0 ? new String[]{"cover-genesis", "cover", "1.1-6", "4.1-1"}
+                : shelf == 1 ? new String[]{"cover-parables", "25.1-3", "25.6-1", "26.1-1"}
+                : new String[]{"cover-exodus", "35.1-2", "33.1-1"};
+        for (String candidate : covers) {
+            if (Data.picture(this, candidate, 1200) == null) continue;
+            col.addView(ArtView.scene(this, "", candidate, 1200), Ui.wide(this, 8));
+            break;
+        }
         final int first = PART_STOPS[shelf][0], stops = PART_STOPS[shelf][PARTS[shelf].length] - first;
         float[] progress = new float[stops];
         int[] total = new int[stops], read = new int[stops];
@@ -723,7 +730,7 @@ public class MainActivity extends Activity {
         note(col, "Parables to teach with care", "The Unjust Steward: Jesus praised wise planning, never cheating.\n\n"
                 + "The Wicked Husbandmen and The Marriage Feast speak of judgment. Teach them with God's patience and invitation.\n\n"
                 + "The Rich Man and Lazarus: best for ages 10 to 15. Some teachers hold it is a true account, since Jesus names Lazarus.");
-        note(col, "About", "Treasure Road Bible\nVersion 1.9.0\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
+        note(col, "About", "Treasure Road Bible\nVersion 1.9.2\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
                 + "The verses left out for children are in this Grown-ups corner, so the whole book is here.\n\n"
                 + "Exodus: Out of Egypt\nExodus 1–40 in " + shelf(2).size() + " stories. "
                 + "The laws and building details that are long for children are told briefly.\n\n"
@@ -731,7 +738,7 @@ public class MainActivity extends Activity {
                 + "Maps: Natural Earth (public domain). Rivers and coasts are drawn as they are today. A story has no map when its place is not certain.\n\n"
                 + "Scripture: King James Version.\nStory words are written simply for children. Always read the Bible passage too.\n\n"
                 + "Privacy: this app collects no data, has no ads and has no internet permission. Progress, drawings and writing stay on this device.\n\n"
-                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).");
+                + "Fonts: Baloo 2 and Nunito (SIL Open Font License).\nIcons: Noto Emoji (Google and contributors; github.com/googlefonts/noto-emoji) and original Treasure Road Bible vector symbols. License notices are bundled in assets/licenses/.");
     }
 
     // ---------- lesson planner (premium) ----------
@@ -1080,7 +1087,7 @@ public class MainActivity extends Activity {
             tile.setGravity(Gravity.CENTER);
             tile.setBackground(Ui.raised(this, COLOURS[i]));
             tile.setPadding(dp(8), dp(10), dp(8), dp(14));
-            tile.addView(ArtView.icon(this, PICTURES[i]), new LinearLayout.LayoutParams(dp(54), dp(54)));
+            tile.addView(ArtView.uiIcon(this, ACTIVITIES[i]), new LinearLayout.LayoutParams(dp(54), dp(54)));
             TextView label = Ui.heading(this, LABELS[i] + (isDone(s, key) ? "  ✓" : ""), 16);
             label.setGravity(Gravity.CENTER);
             tile.addView(label, Ui.wide(this, 4));

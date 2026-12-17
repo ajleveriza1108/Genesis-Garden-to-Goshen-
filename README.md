@@ -2,6 +2,14 @@
 
 A Bible story app for children (King James Version). Version 1.9.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
 
+## 1.9.2 - graphical assets
+
+- Bundled transparent Noto Emoji raster icons plus original Bible-themed vector symbols. No network permission or new libraries. Credits in the Grown-ups About section and assets/licenses.
+- Navigation, map stops, game cards, activity cards and compatible journal stickers use image assets. Precise matching objects keep the existing rendering if no appropriate asset exists; felt board, tracing and coloring retain functional art.
+- Map banners prefer an optional cover image; if absent they use an existing painted story image. If no painted image exists, no decorative banner is shown.
+- The builder accepts named picture ZIPs (for example 25.1-3.jpg or cover-parables.png) as well as original Canva numbered JPG ZIPs. Existing named originals are not overwritten by imported ZIPs. For intentional repaints, keep a backup and replace the original loose file manually.
+- Actual Android build and device verification still required.
+
 ## 1.9.1 - adaptive display update
 
 - Compact windows retain bottom navigation; expanded or short wide windows use a left navigation rail.
@@ -11,7 +19,7 @@ A Bible story app for children (King James Version). Version 1.9.0 has three boo
 - This is a layout-only update; device testing is required before publishing.
 
 ## Build
-Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.9.1.aab` (for Google Play) and `dist/TreasureRoadBible-1.9.1.apk` (to try on a phone), signed with your upload key.
+Run `BUILD.bat`. It makes `dist/TreasureRoadBible-1.9.2.aab` (for Google Play) and `dist/TreasureRoadBible-1.9.2.apk` (to try on a phone), signed with your upload key.
 
 The upload key is kept outside this folder, in `D:\Android Project\Garden-Signing`. Back it up with its password. Never upload it anywhere public.
 

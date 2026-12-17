@@ -117,11 +117,11 @@ final class JourneyView extends View {
                 float side = radius * 1.35f;
                 paint.setColor(Ui.WHITE);
                 canvas.drawCircle(x[i], y[i], radius - 9 * unit, paint);
-                Art.icon(new CanvasPen(canvas, x[i] - side / 2, y[i] - side / 2, side / 100), ICONS[first + i], false);
+                IconAssets.draw(getContext(), canvas, ICONS[first + i], x[i] - side / 2, y[i] - side / 2, side, true);
                 if (progress[i] >= 1) {
                     paint.setColor(Ui.NAVY);
                     canvas.drawCircle(x[i] + radius * .75f, y[i] - radius * .75f, 12 * unit, paint);
-                    Art.icon(new CanvasPen(canvas, x[i] + radius * .75f - 10 * unit, y[i] - radius * .75f - 10 * unit, 20 * unit / 100), "star", false);
+                    IconAssets.draw(getContext(), canvas, "star", x[i] + radius * .75f - 10 * unit, y[i] - radius * .75f - 10 * unit, 20 * unit, true);
                 }
             } else {
                 label(canvas, String.valueOf(first + i + 1), x[i], y[i] + 7 * unit, 20 * unit, Ui.SOFT);

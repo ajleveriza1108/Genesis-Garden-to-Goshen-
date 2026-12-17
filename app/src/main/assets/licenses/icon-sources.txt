@@ -1,0 +1,78 @@
+Noto Color Emoji artwork (Google and contributors)
+https://github.com/googlefonts/noto-emoji
+Source: locally installed NotoColorEmoji font; glyphs rendered to transparent PNG, resized and centered. No emoji font software is distributed in this update.
+Font source license: SIL OFL 1.1; upstream artwork resources generally Apache 2.0. See bundled notices.
+UI-prefixed icons are decorative symbols, not historical depictions.
+
+bird.png: U+1F426
+camel.png: U+1F42A
+cloud.png: U+2601 U+FE0F
+coin.png: U+1FA99
+cow.png: U+1F404
+crown.png: U+1F451
+donkey.png: U+1FACF
+dove.png: U+1F54A U+FE0F
+fire.png: U+1F525
+fish.png: U+1F41F
+goat.png: U+1F410
+grapes.png: U+1F347
+heart.png: U+2764 U+FE0F
+jar.png: U+1F3FA
+ladder.png: U+1FA9C
+leaf.png: U+1F343
+lion.png: U+1F981
+log.png: U+1FAB5
+moon.png: U+1F319
+mountain.png: U+26F0 U+FE0F
+pig.png: U+1F416
+rain.png: U+1F327 U+FE0F
+rainbow.png: U+1F308
+rock.png: U+1FAA8
+scroll.png: U+1F4DC
+sea.png: U+1F30A
+sheep.png: U+1F411
+snake.png: U+1F40D
+star.png: U+2B50
+sun.png: U+2600 U+FE0F
+tree.png: U+1F333
+ui_baby.png: U+1F476
+ui_bush.png: U+1F33F
+ui_camel.png: U+1F42A
+ui_cloud.png: U+2601 U+FE0F
+ui_color.png: U+1F3A8
+ui_cow.png: U+1F404
+ui_crown.png: U+1F451
+ui_dove.png: U+1F54A U+FE0F
+ui_felt.png: U+1F9F5
+ui_games.png: U+1F9E9
+ui_heart.png: U+2764 U+FE0F
+ui_home.png: U+1F3E0
+ui_jigsaw.png: U+1F9E9
+ui_journal.png: U+1F4D4
+ui_ladder.png: U+1FA9C
+ui_lion.png: U+1F981
+ui_map.png: U+1F5FA U+FE0F
+ui_match.png: U+1F9E9
+ui_maze.png: U+1F9ED
+ui_mountain.png: U+26F0 U+FE0F
+ui_order.png: U+1F522
+ui_quiz.png: U+1F4A1
+ui_rainbow.png: U+1F308
+ui_read.png: U+1F4D6
+ui_rock.png: U+1FAA8
+ui_scramble.png: U+1F524
+ui_scroll.png: U+1F4DC
+ui_sea.png: U+1F30A
+ui_sheep.png: U+1F411
+ui_snake.png: U+1F40D
+ui_star.png: U+2B50
+ui_sun.png: U+2600 U+FE0F
+ui_trace.png: U+270F U+FE0F
+ui_tree.png: U+1F333
+ui_verse.png: U+1F4DC
+ui_wheat.png: U+1F33E
+ui_words.png: U+1F50D
+wheat.png: U+1F33E
+
+Original Treasure Road Bible vector symbols (created for this update; not Noto):
+chest, lamp, manycoat, ark, house, altar, well, tower, table, sceptre, tent, cup, bread, sack, door, temple
