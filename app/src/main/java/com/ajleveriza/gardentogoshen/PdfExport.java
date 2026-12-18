@@ -2,10 +2,12 @@ package com.ajleveriza.gardentogoshen;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Picture;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
@@ -16,16 +18,20 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.MetricAffectingSpan;
 import android.text.style.StyleSpan;
 import android.view.View;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +44,11 @@ import java.util.regex.Pattern;
 /**
  * Makes a printable lesson kit as a PDF with Android's own PdfDocument: no library, no network.
  * A teacher whose children have no phones can print it and teach the whole lesson from paper.
+ *
+ * Layout rule (1.9.4): a question, a puzzle, a verse or an answer is never cut in two. Every such
+ * piece is a Block. A Block is measured first by drawing it on a scratch canvas; if it does not fit
+ * in the room left on the page it is made a little smaller (when it can be) or moved, whole, to the
+ * next page.
  */
 final class PdfExport {
     /** The parts a teacher can choose. */
@@ -50,10 +61,57 @@ final class PdfExport {
     private static final int RED = 0xFFC3121D;
     /** Picture width in pixels. 720 pixels keeps a lesson small and still prints well at 5 inches. */
     private static final int PIC = 720;
+    /** Small copies for the story-order thumbnails (a few inches wide at most). */
+    private static final int THUMB = 240;
     private static final int MAZE = 8;
     private static final int[] TINT = {Ui.SKY, Ui.LEAF, Ui.SUN, Ui.CORAL, Ui.GRAPE, Ui.BERRY};
+    /** Text sizes tried, largest first, when a part would run a few lines over a page. */
+    private static final float[] SCALES = {1f, .95f, .91f, .87f};
 
     private interface Part { void run() throws Exception; }
+
+    /** What the page planner needs from the page it is filling. */
+    interface Host {
+        float room();
+        boolean fresh();
+        /** Largest scale (1 = full size) at which block i fits in room; -1 if none, -2 if it cannot be drawn. */
+        float fit(int block, float room);
+        void place(int block, float scale);
+        void next();
+        void broken(int block);
+    }
+
+    /** One piece of a page that must stay whole. */
+    private abstract class Block {
+        /** Smallest scale allowed; 1 means the block never shrinks. */
+        final float min;
+        private final Map<Integer, Float> memo = new HashMap<>();
+
+        Block(float min) { this.min = min; }
+
+        abstract void draw(float k);
+
+        float height(float k) {
+            Integer key = Math.round(k * 100);
+            Float hit = memo.get(key);
+            if (hit == null) {
+                hit = measure(this, k);
+                memo.put(key, hit);
+            }
+            return hit;
+        }
+    }
+
+    /** Makes a run-in heading use the title font inside body text. */
+    private static final class FontSpan extends MetricAffectingSpan {
+        private final Typeface face;
+
+        FontSpan(Typeface face) { this.face = face; }
+
+        @Override public void updateDrawState(TextPaint p) { p.setTypeface(face); }
+
+        @Override public void updateMeasureState(TextPaint p) { p.setTypeface(face); }
+    }
 
     private final Context c;
     private final Data data;
@@ -61,12 +119,16 @@ final class PdfExport {
     private final PdfDocument pdf = new PdfDocument();
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Map<String, Bitmap> pics = new HashMap<>();
     private final int accent;
     private final String footer;
     private PdfDocument.Page page;
     private Canvas cv;
-    private float y;
-    private int number, problems;
+    private float y, floor = TOP, textScale = 1f;
+    private int number, problems, dryPages;
+    /** atomic: inside a Block, never start a new page. dry: only measuring, nothing is kept. */
+    private boolean atomic, dry;
+    private Picture rec;
     private List<String[]> qa = new ArrayList<>();
 
     private PdfExport(Context c, Data data, int shelf, Data.Lesson l, Data.Story[] st) {
@@ -92,6 +154,7 @@ final class PdfExport {
             return p.problems;
         } finally {
             p.pdf.close();
+            p.pics.clear();
         }
     }
 
@@ -125,6 +188,15 @@ final class PdfExport {
 
     // ---------- page and text basics ----------
     private void newPage() {
+        if (dry) {
+            if (rec != null) rec.endRecording();
+            rec = new Picture();
+            cv = rec.beginRecording(W, H);
+            y = TOP;
+            floor = TOP;
+            dryPages++;
+            return;
+        }
         if (page != null) pdf.finishPage(page);
         page = pdf.startPage(new PdfDocument.PageInfo.Builder(W, H, ++number).create());
         cv = page.getCanvas();
@@ -134,13 +206,16 @@ final class PdfExport {
         TextPaint small = tp(Ui.body, 9, Ui.SOFT);
         cv.drawText(footer + "  -  page " + number, M, H - 22, small);
         y = TOP;
+        floor = TOP;
     }
 
-    private float room() { return H - BOTTOM - y; }
+    private float room() { return atomic ? 1e6f : H - BOTTOM - y; }
 
     private void need(float h) {
-        if (h > room() && y > TOP + 1) newPage();
+        if (h > room() && y > floor + 1) newPage();
     }
+
+    private float z(float size) { return size * textScale; }
 
     private static TextPaint tp(Typeface f, float size, int color) {
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -165,7 +240,7 @@ final class PdfExport {
             int last = line;
             while (last < n && L.getLineBottom(last) - top <= room()) last++;
             if (last == line) {
-                if (y > TOP + 1) { newPage(); continue; }
+                if (y > floor + 1) { newPage(); continue; }
                 last = line + 1;               // one line taller than a whole page: draw it anyway
             }
             float bottom = L.getLineBottom(last - 1);
@@ -182,7 +257,7 @@ final class PdfExport {
     }
 
     private void body(CharSequence s, float size, float after) {
-        para(s, tp(Ui.body, size, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, after);
+        para(s, tp(Ui.body, z(size), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, after);
     }
 
     /** A title, kept with the text that follows it. */
@@ -193,7 +268,13 @@ final class PdfExport {
 
     private void sub(String s) {
         need(90);
-        para(s, tp(Ui.title, 15, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 4);
+        para(s, tp(Ui.title, z(15), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 4);
+    }
+
+    /** A small title at the top of a page that carries on from the one before. */
+    private void pageHead(String text) {
+        para(text, tp(Ui.body, 11, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_NORMAL, 8);
+        floor = y;
     }
 
     private void rule() {
@@ -234,16 +315,283 @@ final class PdfExport {
         return b;
     }
 
+    /** "Label:  text" with the label in the title font. */
+    private static CharSequence runIn(String label, CharSequence text) {
+        SpannableStringBuilder b = new SpannableStringBuilder(label);
+        b.setSpan(new FontSpan(Ui.title), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.append("  ").append(text);
+        return b;
+    }
+
+    /** Items poured into columns, top to bottom, left to right; the whole group stays on one page. */
+    private void columns(List<CharSequence> items, int cols, TextPaint p, float x, float w, float colGap, float itemGap) {
+        if (items.isEmpty()) return;
+        cols = Math.max(1, Math.min(cols, items.size()));
+        float cw = (w - (cols - 1) * colGap) / cols;
+        int per = (items.size() + cols - 1) / cols;
+        List<StaticLayout> ls = new ArrayList<>();
+        for (CharSequence s : items) ls.add(layout(s, p, cw, Layout.Alignment.ALIGN_NORMAL));
+        float h = 0;
+        for (int col = 0; col < cols; col++) {
+            float ch = 0;
+            for (int i = col * per; i < Math.min(items.size(), (col + 1) * per); i++) ch += ls.get(i).getHeight() + itemGap;
+            h = Math.max(h, ch);
+        }
+        need(h);
+        for (int col = 0; col < cols; col++) {
+            float yy = y;
+            for (int i = col * per; i < Math.min(items.size(), (col + 1) * per); i++) {
+                cv.save();
+                cv.translate(x + col * (cw + colGap), yy);
+                ls.get(i).draw(cv);
+                cv.restore();
+                yy += ls.get(i).getHeight() + itemGap;
+            }
+        }
+        y += h;
+    }
+
+    /** A round tick-box and the text of one answer choice. */
+    private void option(String text, TextPaint p, float x, float w) {
+        StaticLayout L = layout(text, p, w - 22, Layout.Alignment.ALIGN_NORMAL);
+        float cy = y + L.getLineBaseline(0) - p.getTextSize() * .34f;
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(1.1f);
+        fill.setColor(Ui.NAVY);
+        cv.drawCircle(x + 7, cy, 6, fill);
+        fill.setStyle(Paint.Style.FILL);
+        cv.save();
+        cv.translate(x + 22, y);
+        L.draw(cv);
+        cv.restore();
+        y += L.getHeight() + z(2);
+    }
+
+    /** A pale disc behind an icon so light icons (rays, sun, cloud) can still be seen on paper. */
+    private void badge(float cx, float cy, float r) {
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(0xFFFFFFFF);
+        cv.drawCircle(cx, cy, r, fill);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(.8f);
+        fill.setColor(0xFFC9CEE0);
+        cv.drawCircle(cx, cy, r, fill);
+        fill.setStyle(Paint.Style.FILL);
+    }
+
+    // ---------- keeping pieces whole ----------
+    /** Height of a block at scale k, drawn on a scratch canvas; -1 if it cannot be drawn. */
+    private float measure(Block b, float k) {
+        Canvas keepCv = cv;
+        float keepY = y, keepFloor = floor;
+        boolean keepAtomic = atomic, keepDry = dry;
+        int keepProblems = problems;
+        Picture p = new Picture();
+        float h;
+        try {
+            cv = p.beginRecording(W, H);
+            y = 0;
+            atomic = true;
+            dry = true;
+            b.draw(k);
+            h = y;
+            p.endRecording();
+        } catch (RuntimeException | LinkageError e) {
+            h = -1;
+        } finally {
+            cv = keepCv;
+            y = keepY;
+            floor = keepFloor;
+            atomic = keepAtomic;
+            dry = keepDry;
+            problems = keepProblems;
+        }
+        return h;
+    }
+
+    private float fit(Block b, float room) {
+        float k = 1f;
+        while (true) {
+            float h = b.height(k);
+            if (h < 0) return -2;
+            if (h <= room + .5f) return k;
+            if (k <= b.min + .001f) return -1;
+            k = Math.max(b.min, k - .05f);
+        }
+    }
+
+    private void put(Block b, float k) {
+        atomic = true;
+        try {
+            b.draw(k);
+        } catch (RuntimeException | LinkageError e) {
+            problems++;
+        } finally {
+            atomic = false;
+        }
+    }
+
+    /**
+     * Puts the blocks on pages, each one whole. With strict false a later block that fits is used
+     * to fill a gap; with strict true the order is kept. A block taller than a whole page is drawn
+     * at its smallest size anyway.
+     */
+    static void plan(int n, boolean strict, Host h) {
+        ArrayList<Integer> left = new ArrayList<>();
+        for (int i = 0; i < n; i++) left.add(i);
+        while (!left.isEmpty()) {
+            int pick = -1, bad = -1;
+            float pk = 0;
+            int look = strict ? 1 : left.size();
+            for (int i = 0; i < look && pick < 0 && bad < 0; i++) {
+                float k = h.fit(left.get(i), h.room());
+                if (k == -2) bad = i;
+                else if (k > 0) {
+                    pick = i;
+                    pk = k;
+                }
+            }
+            if (bad >= 0) {
+                h.broken(left.remove(bad));
+                continue;
+            }
+            if (pick >= 0) {
+                h.place(left.remove(pick), pk);
+                continue;
+            }
+            if (h.fresh()) {
+                h.place(left.remove(0), -1f);
+                continue;
+            }
+            h.next();
+        }
+    }
+
+    private void flow(final List<Block> blocks, final String again, boolean strict) {
+        plan(blocks.size(), strict, new Host() {
+            @Override public float room() { return PdfExport.this.room(); }
+
+            @Override public boolean fresh() { return y <= floor + 1; }
+
+            @Override public float fit(int i, float room) { return PdfExport.this.fit(blocks.get(i), room); }
+
+            @Override public void place(int i, float k) {
+                Block b = blocks.get(i);
+                put(b, k < 0 ? b.min : k);
+            }
+
+            @Override public void next() {
+                newPage();
+                if (again != null) pageHead(again);
+            }
+
+            @Override public void broken(int i) { problems++; }
+        });
+    }
+
+    // ---------- fitting a part into fewer pages ----------
+    /** Runs a part on scratch pages at one text scale and returns how many pages it needs. */
+    private int countPages(Part p, float scale) throws Exception {
+        Canvas keepCv = cv;
+        float keepY = y, keepFloor = floor;
+        int keepProblems = problems;
+        dry = true;
+        dryPages = 0;
+        rec = null;
+        textScale = scale;
+        try {
+            p.run();
+        } finally {
+            if (rec != null) rec.endRecording();
+            rec = null;
+            dry = false;
+            textScale = 1f;
+            cv = keepCv;
+            y = keepY;
+            floor = keepFloor;
+            problems = keepProblems;
+        }
+        return dryPages;
+    }
+
+    /** The largest text scale that needs the fewest pages (so a page is not left with one stray line). */
+    private float bestScale(Part p) {
+        float best = 1f;
+        int fewest = Integer.MAX_VALUE;
+        try {
+            for (float s : SCALES) {
+                int pages = countPages(p, s);
+                if (pages < fewest) {
+                    fewest = pages;
+                    best = s;
+                }
+                if (pages <= 1) break;
+            }
+        } catch (Exception | LinkageError e) {
+            return 1f;
+        }
+        return best;
+    }
+
+    /** Runs a part at the best text scale (see bestScale). */
+    private void scaled(Part body) throws Exception {
+        float k = bestScale(body);
+        textScale = k;
+        try {
+            body.run();
+        } finally {
+            textScale = 1f;
+        }
+    }
+
     // ---------- pictures ----------
-    private float pictureHeight(String name, float w) {
-        Bitmap b = name == null ? null : Data.picture(c, name, PIC);
+    /** A picture at the width needed, loaded once. The same Bitmap is stored once in the PDF. */
+    private Bitmap pic(String name, int width) {
+        if (name == null) return null;
+        String key = name + "@" + width;
+        if (pics.containsKey(key)) return pics.get(key);
+        Bitmap b = null;
+        for (String end : new String[]{".jpg", ".webp", ".png"}) {
+            try (InputStream in = c.getAssets().open("art/" + name + end)) {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream(1 << 18);
+                byte[] chunk = new byte[16384];
+                for (int n; (n = in.read(chunk)) > 0; ) buf.write(chunk, 0, n);
+                byte[] raw = buf.toByteArray();
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+                int sample = 1;                      // whole-number shrink first (smooth), then the last small step
+                while (o.outWidth / (sample * 2) >= width) sample *= 2;
+                o.inSampleSize = sample;
+                int decoded = (o.outWidth + sample - 1) / sample;
+                if (decoded > width) {              // the result is a fixed, opaque Bitmap of the width needed
+                    o.inScaled = true;
+                    o.inDensity = decoded;
+                    o.inTargetDensity = width;
+                }
+                o.inJustDecodeBounds = false;
+                b = BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+                break;
+            } catch (IOException missing) {
+                // try the next file type
+            } catch (OutOfMemoryError tooBig) {
+                b = null;                           // the drawn scene is used instead
+                break;
+            }
+        }
+        pics.put(key, b);
+        return b;
+    }
+
+    private float pictureHeight(String name, float w, int px) {
+        Bitmap b = pic(name, px);
         return b != null ? w * b.getHeight() / b.getWidth() : w * Art.H / Art.W;
     }
 
     /** The painted picture, or the drawn scene if that picture has not been added. */
-    private void picture(String name, String spec, float x, float w) {
-        Bitmap b = name == null ? null : Data.picture(c, name, PIC);
-        float h = pictureHeight(name, w);
+    private void picture(String name, String spec, float x, float w, int px) {
+        Bitmap b = pic(name, px);
+        float h = pictureHeight(name, w, px);
         RectF at = new RectF(x, y, x + w, y + h);
         Path clip = new Path();
         clip.addRoundRect(at, w * .035f, w * .035f, Path.Direction.CW);
@@ -270,7 +618,7 @@ final class PdfExport {
         y = 214;
         if (st.length > 0 && st[0].pages.length > 0) {
             Data.Page pg = st[0].pages[0];
-            picture(pg.pic, pg.art, M + 10, BODY - 20);
+            picture(pg.pic, pg.art, M + 10, BODY - 20, PIC);
             y += 18;
         }
         if (st.length > 0) {
@@ -284,19 +632,26 @@ final class PdfExport {
         para("Treasure Road Bible  -  King James Version", tp(Ui.body, 10, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_NORMAL, 0);
     }
 
-    private void guide(Data.Lesson l, Data.Story[] st) {
+    /** The teacher's guide, on as few pages as possible. */
+    private void guide(final Data.Lesson l, final Data.Story[] st) throws Exception {
+        scaled(() -> guideBody(l, st));
+    }
+
+    private void guideBody(Data.Lesson l, Data.Story[] st) {
         newPage();
-        heading("Introduction", 28, Layout.Alignment.ALIGN_CENTER, 8);
+        heading("Introduction", 26, Layout.Alignment.ALIGN_CENTER, 6);
         LinkedHashSet<String> points = new LinkedHashSet<>();
         for (Data.Story s : st) Collections.addAll(points, s.learned);
         if (points.isEmpty()) points.add(l.aim);
         sub("Key points");
+        List<CharSequence> bullets = new ArrayList<>();
         int k = 0;
         for (String p : points) {
             if (k++ >= 6) break;
-            para("\u2022  " + p, tp(Ui.body, 13, Ui.NAVY), M + 6, BODY - 6, Layout.Alignment.ALIGN_NORMAL, 3);
+            bullets.add("\u2022  " + p);
         }
-        y += 6;
+        columns(bullets, 2, tp(Ui.body, z(13), Ui.NAVY), M + 6, BODY - 6, 16, 3);
+        y += 4;
         rule();
         Data.Card all = null;
         if (st.length > 0) {
@@ -305,33 +660,31 @@ final class PdfExport {
             all = Data.Card.join(cards);
         }
         if (all != null) {
-            String[][] lines = {{"People", Data.Card.text(Arrays.asList(all.people), "; ")}, {"In the story", all.told},
-                    {"Place", all.place}, {"What we will learn", l.aim}};
+            String[][] lines = {{"People:", Data.Card.text(Arrays.asList(all.people), "; ")}, {"In the story:", all.told},
+                    {"Place:", all.place}, {"What we will learn:", l.aim}};
             for (String[] line : lines) {
                 if (line[1].isEmpty()) continue;
-                need(60);
-                para(line[0], tp(Ui.body, 10, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_NORMAL, 0);
-                body(line[1], 13, 5);
+                need(40);
+                para(runIn(line[0], line[1]), tp(Ui.body, z(13), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 4);
             }
             if (all.box != null) map(all);
         } else {
-            sub("What we will learn");
-            body(l.aim, 13, 6);
+            para(runIn("What we will learn:", l.aim), tp(Ui.body, z(13), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 6);
         }
         rule();
-        heading("Lesson Guide", 20, Layout.Alignment.ALIGN_NORMAL, 4);
-        if (l.note != null) step("Teacher's note", l.note);
-        step("1. Opening game", l.game);
+        heading("Lesson Guide", 20, Layout.Alignment.ALIGN_NORMAL, 3);
+        if (l.note != null) step("Teacher's note:", l.note);
+        step("1. Opening game:", l.game);
         StringBuilder titles = new StringBuilder();
         for (Data.Story s : st) titles.append(titles.length() == 0 ? "" : "\n").append(s.title).append("  (").append(s.where).append(")");
-        step("2. Tell the story", st.length == 0 ? "Review week: let the children retell the stories they have learned."
+        step("2. Tell the story:", st.length == 0 ? "Review week: let the children retell the stories they have learned."
                 : "Read the story pages that follow, showing each picture, or tell it in your own words.\n" + titles);
-        step("3. Memory verse (KJV)", quote(l.verse, l.verseRed, "\n" + l.verseRef));
-        step("4. Talk about it", "Ages 6\u20139: " + l.little + "\n\nAges 10\u201315: " + l.older);
-        if (l.jesusRef != null) step("Points to Jesus (KJV)", quote(l.jesusText, l.jesusRed, "\n" + l.jesusRef));
-        step("5. Craft or activity", l.craft);
-        step("6. Pray", l.prayer);
-        if (hasRed(l, st)) para("The words of Jesus are printed in red.", tp(Ui.body, 11, RED), M, BODY, Layout.Alignment.ALIGN_NORMAL, 0);
+        step("3. Memory verse (KJV):", quote(l.verse, l.verseRed, "\n" + l.verseRef));
+        step("4. Talk about it:", "Ages 6\u20139: " + l.little + "\nAges 10\u201315: " + l.older);
+        if (l.jesusRef != null) step("Points to Jesus (KJV):", quote(l.jesusText, l.jesusRed, "\n" + l.jesusRef));
+        step("5. Craft or activity:", l.craft);
+        step("6. Pray:", l.prayer);
+        if (hasRed(l, st)) para("The words of Jesus are printed in red.", tp(Ui.body, z(11), RED), M, BODY, Layout.Alignment.ALIGN_NORMAL, 0);
     }
 
     private static boolean hasRed(Data.Lesson l, Data.Story[] st) {
@@ -340,9 +693,10 @@ final class PdfExport {
         return false;
     }
 
+    /** One step of the lesson guide: a run-in title, then the text; never split from its first line. */
     private void step(String title, CharSequence text) {
-        sub(title);
-        body(text, 12.5f, 6);
+        need(54);
+        para(runIn(title, text), tp(Ui.body, z(12.5f), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 5);
     }
 
     /** The story map, drawn by the same view the app shows. */
@@ -375,8 +729,8 @@ final class PdfExport {
                 TextPaint p = tp(Ui.body, 15, Ui.NAVY);
                 StaticLayout L = layout(pg.text, p, BODY - 20, Layout.Alignment.ALIGN_NORMAL);
                 float pw = 380;
-                need(pictureHeight(pg.pic, pw) + 10 + L.getHeight() + 16);
-                picture(pg.pic, pg.art, M + (BODY - pw) / 2, pw);
+                need(pictureHeight(pg.pic, pw, PIC) + 10 + L.getHeight() + 16);
+                picture(pg.pic, pg.art, M + (BODY - pw) / 2, pw, PIC);
                 y += 10;
                 para(pg.text, p, M + 10, BODY - 20, Layout.Alignment.ALIGN_NORMAL, 16);
             }
@@ -384,32 +738,36 @@ final class PdfExport {
         }
     }
 
-    private void passages(Data.Story[] st, boolean withWords) {
-        for (Data.Story s : st) {
-            newPage();
-            heading("Bible passage (KJV)", 22, Layout.Alignment.ALIGN_CENTER, 0);
-            para(s.where, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 6);
-            boolean red = false;
-            for (String[] v : s.passage) if (v.length > 2 && !v[2].isEmpty()) red = true;
-            if (red) para("The words of Jesus are in red.", tp(Ui.body, 11, RED), M, BODY, Layout.Alignment.ALIGN_NORMAL, 6);
-            for (String[] v : s.passage) {
-                SpannableStringBuilder b = new SpannableStringBuilder(v[0] + "  " + v[1]);
-                b.setSpan(new ForegroundColorSpan(Ui.GOLD), 0, v[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                b.setSpan(new StyleSpan(Typeface.BOLD), 0, v[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (v.length > 2 && !v[2].isEmpty()) {
-                    int shift = v[0].length() + 2;
-                    for (String range : v[2].split(",")) {
-                        int dash = range.indexOf('-');
-                        if (dash < 0) continue;
-                        int from = Math.min(b.length(), shift + Integer.parseInt(range.substring(0, dash)));
-                        int to = Math.min(b.length(), shift + Integer.parseInt(range.substring(dash + 1)));
-                        if (to > from) b.setSpan(new ForegroundColorSpan(RED), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    }
+    private void passages(Data.Story[] st, final boolean withWords) {
+        for (final Data.Story s : st) safe(() -> scaled(() -> passageBody(s, withWords)));
+    }
+
+    private void passageBody(Data.Story s, boolean withWords) {
+        newPage();
+        heading("Bible passage (KJV)", 22, Layout.Alignment.ALIGN_CENTER, 0);
+        para(s.where, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 6);
+        boolean red = false;
+        for (String[] v : s.passage) if (v.length > 2 && !v[2].isEmpty()) red = true;
+        if (red) para("The words of Jesus are in red.", tp(Ui.body, 11, RED), M, BODY, Layout.Alignment.ALIGN_NORMAL, 6);
+        TextPaint verse = tp(Ui.body, z(14), Ui.NAVY);
+        for (String[] v : s.passage) {
+            SpannableStringBuilder b = new SpannableStringBuilder(v[0] + "  " + v[1]);
+            b.setSpan(new ForegroundColorSpan(Ui.GOLD), 0, v[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            b.setSpan(new StyleSpan(Typeface.BOLD), 0, v[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (v.length > 2 && !v[2].isEmpty()) {
+                int shift = v[0].length() + 2;
+                for (String range : v[2].split(",")) {
+                    int dash = range.indexOf('-');
+                    if (dash < 0) continue;
+                    int from = Math.min(b.length(), shift + Integer.parseInt(range.substring(0, dash)));
+                    int to = Math.min(b.length(), shift + Integer.parseInt(range.substring(dash + 1)));
+                    if (to > from) b.setSpan(new ForegroundColorSpan(RED), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
-                para(b, tp(Ui.body, 14, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 6);
             }
-            if (withWords) hardWords(s);
+            need(layout(b, verse, BODY, Layout.Alignment.ALIGN_NORMAL).getHeight() + 6);   // a verse is never cut in two
+            para(b, verse, M, BODY, Layout.Alignment.ALIGN_NORMAL, 6);
         }
+        if (withWords) hardWords(s);
     }
 
     /** What a tap on an underlined word shows in the app, printed for children without a phone. */
@@ -431,7 +789,7 @@ final class PdfExport {
         for (Map.Entry<String, String[]> e : found.entrySet()) {
             SpannableStringBuilder b = new SpannableStringBuilder(e.getKey() + "  (say: " + e.getValue()[0] + ")  -  " + e.getValue()[1] + ".");
             b.setSpan(new StyleSpan(Typeface.BOLD), 0, e.getKey().length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            para(b, tp(Ui.body, 12.5f, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 3);
+            para(b, tp(Ui.body, z(12.5f), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 3);
         }
     }
 
@@ -461,86 +819,116 @@ final class PdfExport {
         return true;
     }
 
-    private void activities(Data.Story s) {
+    /** The activity pages of one story. Every puzzle, question and answer stays whole on its page. */
+    private void activities(final Data.Story s) throws Exception {
+        scaled(() -> activitiesBody(s));
+    }
+
+    private void activitiesBody(final Data.Story s) {
         newPage();
         heading("Activities", 26, Layout.Alignment.ALIGN_CENTER, 0);
         para(s.title, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 8);
-        safe(() -> wordSearch(s));
-        safe(() -> verseBlank(s));
-        safe(() -> mazeAndMatch(s));
-        safe(() -> quiz(s));
-        safe(() -> scramble(s));
-        safe(() -> storyOrder(s));
+        List<Block> blocks = new ArrayList<>();
+        blocks.add(wordSearchBlock(s));
+        blocks.add(mazeMatchBlock(s));
+        blocks.add(verseBlankBlock(s));
+        blocks.add(quizBlock(s));
+        blocks.add(scrambleBlock(s));
+        if (s.pages.length > 1) blocks.add(storyOrderBlock(s));
+        flow(blocks, "Activities  -  " + s.title + "  (continued)", false);
     }
 
-    private void wordSearch(Data.Story s) {
-        Games.Grid g = Games.wordSearch(s.words, seed(s));
-        float cell = Math.min(27f, 318f / g.n), gw = cell * g.n;
-        sub("Word search");
-        need(gw + 12);
-        float top = y;
-        box(M, top, gw, gw, 4, Ui.WHITE);
-        fill.setStyle(Paint.Style.STROKE);
-        fill.setStrokeWidth(.5f);
-        fill.setColor(0xFFD7DAE6);
-        for (int i = 1; i < g.n; i++) {
-            cv.drawLine(M + i * cell, top, M + i * cell, top + gw, fill);
-            cv.drawLine(M, top + i * cell, M + gw, top + i * cell, fill);
-        }
-        frame(M, top, gw, gw, 4, Ui.NAVY, 1.2f);
-        TextPaint letters = tp(Ui.title, cell * .62f, Ui.NAVY);
-        float base = middle(letters);
-        for (int r = 0; r < g.n; r++)
-            for (int k = 0; k < g.n; k++)
-                centred(String.valueOf(g.cells[r * g.n + k]), letters, M + (k + .5f) * cell, top + (r + .5f) * cell + base);
-        float lx = M + gw + 22;
-        TextPaint head = tp(Ui.title, 13, Ui.NAVY), list = tp(Ui.body, 13, Ui.NAVY);
-        cv.drawText("Find these words:", lx, top + 12, head);
-        float ly = top + 34;
-        for (String w : s.words) {
-            frame(lx, ly - 9, 9, 9, 1.5f, Ui.NAVY, 1);
-            cv.drawText(w, lx + 16, ly, list);
-            ly += 19;
-        }
-        y = top + Math.max(gw, ly - top) + 14;
+    private Block wordSearchBlock(final Data.Story s) {
+        return new Block(.7f) {
+            @Override void draw(float k) {
+                Games.Grid g = Games.wordSearch(s.words, seed(s));
+                float cell = Math.min(27f, 318f / g.n) * k * textScale, gw = cell * g.n;
+                sub("Word search");
+                float top = y;
+                box(M, top, gw, gw, 4, Ui.WHITE);
+                fill.setStyle(Paint.Style.STROKE);
+                fill.setStrokeWidth(.5f);
+                fill.setColor(0xFFD7DAE6);
+                for (int i = 1; i < g.n; i++) {
+                    cv.drawLine(M + i * cell, top, M + i * cell, top + gw, fill);
+                    cv.drawLine(M, top + i * cell, M + gw, top + i * cell, fill);
+                }
+                frame(M, top, gw, gw, 4, Ui.NAVY, 1.2f);
+                TextPaint letters = tp(Ui.title, cell * .62f, Ui.NAVY);
+                float base = middle(letters);
+                for (int r = 0; r < g.n; r++)
+                    for (int col = 0; col < g.n; col++)
+                        centred(String.valueOf(g.cells[r * g.n + col]), letters, M + (col + .5f) * cell, top + (r + .5f) * cell + base);
+                float lx = M + gw + 22;
+                TextPaint head = tp(Ui.title, z(13), Ui.NAVY), list = tp(Ui.body, z(13), Ui.NAVY);
+                cv.drawText("Find these words:", lx, top + 12, head);
+                float pitch = 19 * Math.max(k, .85f) * textScale, ly = top + 34;
+                for (String w : s.words) {
+                    frame(lx, ly - 9, 9, 9, 1.5f, Ui.NAVY, 1);
+                    cv.drawText(w, lx + 16, ly, list);
+                    ly += pitch;
+                }
+                y = top + Math.max(gw, ly - top) + 14;
+            }
+        };
     }
 
-    private void verseBlank(Data.Story s) {
-        sub("Fill in the verse");
-        String shown = s.kjv;
-        Matcher m = Pattern.compile("(?i)\\b" + Pattern.quote(s.blank) + "\\b").matcher(shown);
-        if (m.find()) shown = shown.substring(0, m.start()) + "__________" + shown.substring(m.end());
-        para(quote(shown, s.red, "   " + s.vref + " (KJV)"), tp(Ui.body, 14, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, 4);
-        List<String> choices = new ArrayList<>(Arrays.asList(s.choices));
-        Collections.shuffle(choices, new Random(seed(s)));
-        body("Choose the missing word:   " + TextUtils.join("   /   ", choices), 12.5f, 12);
+    private Block verseBlankBlock(final Data.Story s) {
+        return new Block(1f) {
+            @Override void draw(float k) {
+                sub("Fill in the verse");
+                String shown = s.kjv;
+                Matcher m = Pattern.compile("(?i)\\b" + Pattern.quote(s.blank) + "\\b").matcher(shown);
+                if (m.find()) shown = shown.substring(0, m.start()) + "__________" + shown.substring(m.end());
+                para(quote(shown, s.red, "\n" + s.vref + " (KJV)"), tp(Ui.body, z(14), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, z(4));
+                List<String> choices = new ArrayList<>(Arrays.asList(s.choices));
+                Collections.shuffle(choices, new Random(seed(s)));
+                body("Choose the missing word:   " + TextUtils.join("   /   ", choices), 12.5f, z(12));
+            }
+        };
     }
 
-    /** The maze beside the matching game. */
-    private void mazeAndMatch(Data.Story s) {
-        float cell = 31, side = cell * MAZE, x2 = M + side + 30;
-        need(side + 56);
-        float top = y;
-        TextPaint head = tp(Ui.title, 15, Ui.NAVY), small = tp(Ui.body, 11.5f, Ui.SOFT);
-        cv.drawText("Maze", M, top + 12, head);
-        cv.drawText("Help the " + s.maze[0] + " get to the " + s.maze[1] + ".", M, top + 28, small);
-        drawMaze(M, top + 38, cell, Games.maze(MAZE, MAZE, seed(s) + 1), s.maze[0], s.maze[1], null);
-        cv.drawText("Match it", x2, top + 12, head);
-        cv.drawText("Draw a line from each word", x2, top + 28, small);
-        cv.drawText("to its picture.", x2, top + 41, small);
-        int n = s.match.length;
-        int[] left = order(n, seed(s) + 2, null), right = order(n, seed(s) + 3, left);
-        TextPaint word = tp(Ui.body, 13, Ui.NAVY);
-        float row = Math.min(40f, (side - 8) / Math.max(1, n));
-        for (int i = 0; i < n; i++) {
-            float cy = top + 58 + i * row;
-            String label = TextUtils.ellipsize(s.match[left[i]][0], word, 96, TextUtils.TruncateAt.END).toString();
-            cv.drawText(label, x2, cy + 4, word);
-            dot(x2 + 104, cy);
-            dot(x2 + 160, cy);
-            IconAssets.draw(c, cv, s.match[right[i]][1], x2 + 168, cy - 15, 30, false);
-        }
-        y = top + Math.max(side + 44, 58 + n * row) + 12;
+    /** The maze beside the matching game. Long words wrap; nothing is cut off. */
+    private Block mazeMatchBlock(final Data.Story s) {
+        return new Block(.7f) {
+            @Override void draw(float k) {
+                float cell = 31 * k * textScale, side = cell * MAZE, x2 = M + side + 28, top = y;
+                TextPaint head = tp(Ui.title, z(15), Ui.NAVY), small = tp(Ui.body, z(11.5f), Ui.SOFT);
+                cv.drawText("Maze", M, top + 12, head);
+                StaticLayout help = layout("Help the " + s.maze[0] + " get to the " + s.maze[1] + ".", small, side + 12, Layout.Alignment.ALIGN_NORMAL);
+                cv.save();
+                cv.translate(M, top + 17);
+                help.draw(cv);
+                cv.restore();
+                float mt = top + 17 + Math.max(help.getHeight(), 14) + 6;
+                drawMaze(M, mt, cell, Games.maze(MAZE, MAZE, seed(s) + 1), s.maze[0], s.maze[1], null);
+                cv.drawText("Match it", x2, top + 12, head);
+                StaticLayout how = layout("Draw a line from each word to its picture.", small, W - M - x2, Layout.Alignment.ALIGN_NORMAL);
+                cv.save();
+                cv.translate(x2, top + 17);
+                how.draw(cv);
+                cv.restore();
+                int n = s.match.length;
+                int[] left = order(n, seed(s) + 2, null), right = order(n, seed(s) + 3, left);
+                TextPaint word = tp(Ui.body, z(13), Ui.NAVY);
+                float lw = 118, icon = 32 * Math.max(k, .85f) * textScale, yy = top + 17 + how.getHeight() + 8;
+                for (int i = 0; i < n; i++) {
+                    StaticLayout L = layout(s.match[left[i]][0], word, lw, Layout.Alignment.ALIGN_NORMAL);
+                    float rh = Math.max(36 * Math.max(k, .85f) * textScale, L.getHeight() + 10), cy = yy + rh / 2;
+                    cv.save();
+                    cv.translate(x2, cy - L.getHeight() / 2f);
+                    L.draw(cv);
+                    cv.restore();
+                    float d1 = x2 + lw + 8, d2 = d1 + 50;
+                    dot(d1, cy);
+                    dot(d2, cy);
+                    badge(d2 + 8 + icon / 2, cy, icon / 2 + 3);
+                    IconAssets.draw(c, cv, s.match[right[i]][1], d2 + 8, cy - icon / 2, icon, false);
+                    yy += rh;
+                }
+                y = top + Math.max(mt - top + side, yy - top) + 14;
+            }
+        };
     }
 
     private void dot(float x, float cy) {
@@ -575,8 +963,12 @@ final class PdfExport {
         }
         fill.setStyle(Paint.Style.FILL);
         float s = cell * .74f;
-        Art.icon(new CanvasPen(cv, x + (MAZE * MAZE - 1) % MAZE * cell + (cell - s) / 2, top + (MAZE - 1) * cell + (cell - s) / 2, s / 100), to, false);
-        Art.icon(new CanvasPen(cv, x + (cell - s) / 2, top + (cell - s) / 2, s / 100), from, false);
+        float gx = x + (MAZE - 1) * cell + (cell - s) / 2, gy = top + (MAZE - 1) * cell + (cell - s) / 2;
+        badge(gx + s / 2, gy + s / 2, s * .62f);
+        Art.icon(new CanvasPen(cv, gx, gy, s / 100), to, false);
+        float sx = x + (cell - s) / 2, sy = top + (cell - s) / 2;
+        badge(sx + s / 2, sy + s / 2, s * .62f);
+        Art.icon(new CanvasPen(cv, sx, sy, s / 100), from, false);
     }
 
     private static int[] solve(int[] walls) {
@@ -606,57 +998,73 @@ final class PdfExport {
         return out;
     }
 
-    private void quiz(Data.Story s) {
-        sub("Quiz");
-        TextPaint q = tp(Ui.title, 13, Ui.NAVY), a = tp(Ui.body, 12.5f, Ui.NAVY);
-        for (int k = 0; k < s.quiz.length; k++) {
-            Data.Question question = s.quiz[k];
-            int n = question.answers.length;
-            need(30 + 18 * n);
-            para((k + 1) + ".  " + question.q, q, M, BODY, Layout.Alignment.ALIGN_NORMAL, 2);
-            for (int i = 0; i < n; i++)
-                para("(   )  " + question.answers[(i + k + 1) % n], a, M + 14, BODY - 14, Layout.Alignment.ALIGN_NORMAL, 1);
-            y += 6;
-        }
+    /** The whole quiz in one piece: every question with all of its answer choices. */
+    private Block quizBlock(final Data.Story s) {
+        return new Block(1f) {
+            @Override void draw(float k) {
+                sub("Quiz");
+                TextPaint q = tp(Ui.title, z(13), Ui.NAVY), a = tp(Ui.body, z(12.5f), Ui.NAVY);
+                for (int i = 0; i < s.quiz.length; i++) {
+                    Data.Question question = s.quiz[i];
+                    int n = question.answers.length;
+                    para((i + 1) + ".  " + question.q, q, M, BODY, Layout.Alignment.ALIGN_NORMAL, z(2));
+                    for (int j = 0; j < n; j++) option(question.answers[(j + i + 1) % n], a, M + 14, BODY - 14);
+                    y += z(4);
+                }
+            }
+        };
     }
 
     private static String letter(int i) { return String.valueOf((char) ('A' + i)); }
 
-    /** The verse cut into pieces, out of order, to put back together on paper. */
-    private void scramble(Data.Story s) {
-        String[] parts = Games.chunks(s.kjv, 8);
-        int[] shuffled = order(parts.length, seed(s) + 4, null);
-        sub("Verse scramble");
-        body("Write the letters in the right order to make the verse " + s.vref + " (KJV).", 12.5f, 4);
-        for (int i = 0; i < shuffled.length; i++)
-            para(letter(i) + ")  " + parts[shuffled[i]], tp(Ui.body, 13, s.red ? RED : Ui.NAVY), M + 10, BODY - 10, Layout.Alignment.ALIGN_NORMAL, 2);
-        y += 4;
-        need(40);
-        body("The verse in order:   ______   ______   ______   ______   ______   ______   ______   ______", 12.5f, 10);
+    /** The verse cut into pieces, out of order, with one answer box for each piece. */
+    private Block scrambleBlock(final Data.Story s) {
+        return new Block(1f) {
+            @Override void draw(float k) {
+                String[] parts = Games.chunks(s.kjv, 8);
+                int[] shuffled = order(parts.length, seed(s) + 4, null);
+                sub("Verse scramble");
+                body("Write the letters in the right order to make the verse " + s.vref + " (KJV).", 12.5f, 4);
+                List<CharSequence> items = new ArrayList<>();
+                for (int i = 0; i < shuffled.length; i++) items.add(letter(i) + ")  " + parts[shuffled[i]]);
+                columns(items, parts.length > 3 ? 2 : 1, tp(Ui.body, z(13), s.red ? RED : Ui.NAVY), M + 10, BODY - 10, 20, z(3));
+                y += z(6);
+                TextPaint label = tp(Ui.body, z(12.5f), Ui.NAVY);
+                String text = "The verse in order:";
+                float lw = label.measureText(text) + 12, bw = 26, gap = 8;
+                cv.drawText(text, M, y + 17, label);
+                for (int i = 0; i < parts.length; i++) frame(M + lw + i * (bw + gap), y, bw, 24, 4, Ui.NAVY, 1.2f);
+                y += 24 + z(10);
+            }
+        };
     }
 
     /** The story pictures out of order, to number from first to last. */
-    private void storyOrder(Data.Story s) {
-        int n = s.pages.length;
-        if (n < 2) return;
-        int[] shuffled = order(n, seed(s) + 5, null);
-        sub("Story order");
-        body("Write 1, 2, 3 ... in each box to put the pictures in the order of the story.", 12.5f, 4);
-        float pw = 160, gap = (BODY - 3 * pw) / 2, ph = pictureHeight(s.pages[0].pic, pw), rowH = ph + 34;
-        TextPaint p = tp(Ui.title, 13, Ui.NAVY);
-        for (int i = 0; i < n; i++) {
-            int col = i % 3;
-            if (col == 0) need(rowH + 4);
-            float x = M + col * (pw + gap);
-            Data.Page pg = s.pages[shuffled[i]];
-            float rowTop = y;
-            picture(pg.pic, pg.art, x, pw);
-            cv.drawText(letter(i) + ")", x, rowTop + ph + 20, p);
-            frame(x + 40, rowTop + ph + 6, 26, 20, 3, Ui.NAVY, 1.2f);
-            y = rowTop;
-            if (col == 2 || i == n - 1) y = rowTop + rowH;
-        }
-        y += 6;
+    private Block storyOrderBlock(final Data.Story s) {
+        return new Block(.55f) {
+            @Override void draw(float k) {
+                int n = s.pages.length;
+                int[] shuffled = order(n, seed(s) + 5, null);
+                sub("Story order");
+                body("Write 1, 2, 3 ... in each box to put the pictures in the order of the story.", 12.5f, 4);
+                float gap = 14, pw = 160 * k * textScale;
+                int cols = Math.max(1, Math.min(n, (int) ((BODY + gap) / (pw + gap))));
+                float ph = pictureHeight(s.pages[0].pic, pw, THUMB), rowH = ph + 32;
+                float x0 = M + (BODY - (cols * pw + (cols - 1) * gap)) / 2;
+                TextPaint p = tp(Ui.title, 13, Ui.NAVY);
+                for (int i = 0; i < n; i++) {
+                    int col = i % cols;
+                    float x = x0 + col * (pw + gap), rowTop = y;
+                    Data.Page pg = s.pages[shuffled[i]];
+                    picture(pg.pic, pg.art, x, pw, THUMB);
+                    cv.drawText(letter(i) + ")", x, rowTop + ph + 20, p);
+                    frame(x + 36, rowTop + ph + 6, 26, 20, 3, Ui.NAVY, 1.2f);
+                    y = rowTop;
+                    if (col == cols - 1 || i == n - 1) y = rowTop + rowH;
+                }
+                y += 4;
+            }
+        };
     }
 
     // ---------- coloring and tracing ----------
@@ -733,10 +1141,15 @@ final class PdfExport {
         return out;
     }
 
-    private void game(Data.Lesson l, Data.Story[] st) {
+    private void game(final Data.Lesson l, final Data.Story[] st) throws Exception {
+        scaled(() -> gameBody(l, st));
+    }
+
+    private void gameBody(Data.Lesson l, Data.Story[] st) {
         newPage();
         heading("The Treasure Road Game", 26, Layout.Alignment.ALIGN_CENTER, 2);
-        para("Walk the road to " + place(st) + ".", tp(Ui.body, 13, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 12);
+        para("Walk the road from START to FINISH.", tp(Ui.body, 13, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 12);
+        final String finish = placeShort(st);
         int cols = 6, rows = 4;
         float cw = 82, ch = 72, bx = M + (BODY - cols * cw) / 2, top = y;
         TextPaint num = tp(Ui.title, 11, Ui.NAVY), big = tp(Ui.title, 24, Ui.NAVY), tiny = tp(Ui.body, 10, Ui.NAVY), name = tp(Ui.title, 12, Ui.NAVY);
@@ -750,9 +1163,15 @@ final class PdfExport {
             if (i == 0) {
                 centred("START", name, x + cw / 2, yy + ch / 2 + 5);
             } else if (i == cols * rows - 1) {
-                centred("FINISH", name, x + cw / 2, yy + ch / 2 - 2);
-                String where = TextUtils.ellipsize(placeShort(st), tiny, cw - 12, TextUtils.TruncateAt.END).toString();
-                centred(where, tiny, x + cw / 2, yy + ch / 2 + 14);
+                centred("FINISH", name, x + cw / 2, finish == null ? yy + ch / 2 + 5 : yy + 27);
+                if (finish != null) {            // the place is written out in full, on as many lines as it needs
+                    StaticLayout where = layout(finish, tiny, cw - 14, Layout.Alignment.ALIGN_CENTER);
+                    if (where.getLineCount() > 2) where = layout(finish, tp(Ui.body, 8.5f, Ui.NAVY), cw - 12, Layout.Alignment.ALIGN_CENTER);
+                    cv.save();
+                    cv.translate(x + 7, yy + 31);
+                    where.draw(cv);
+                    cv.restore();
+                }
             } else {
                 cv.drawText(String.valueOf(i), x + 9, yy + 17, num);
                 if (i % 3 == 2) {
@@ -769,94 +1188,122 @@ final class PdfExport {
             }
         }
         y = top + rows * ch + 14;
-        sub("How to play");
-        String[] rules = {"Each player puts a button on START. Take turns to roll a die and move that many squares.",
-                "On a ? square the teacher reads that question. If you answer right, roll again.",
-                "On a memory verse square, say the memory verse (the teacher may help). Then move ahead 1 square.",
-                "On a Go ahead square, move forward 2 squares.",
-                "The first player to reach FINISH wins. Cheer for each other!"};
-        for (String r : rules) para("\u2022  " + r, tp(Ui.body, 12, Ui.NAVY), M + 4, BODY - 4, Layout.Alignment.ALIGN_NORMAL, 2);
-        y += 6;
-        sub("Question cards");
-        for (int i = 0; i < qa.size() && i < 12; i++)
-            para((i + 1) + ".  " + qa.get(i)[0], tp(Ui.body, 12, Ui.NAVY), M + 4, BODY - 4, Layout.Alignment.ALIGN_NORMAL, 2);
+        List<Block> blocks = new ArrayList<>();
+        blocks.add(new Block(1f) {
+            @Override void draw(float k) {
+                sub("How to play");
+                String[] rules = {"Each player puts a button on START. Take turns to roll a die and move that many squares.",
+                        "On a ? square the teacher reads that question. If you answer right, roll again.",
+                        "On a memory verse square, say the memory verse (the teacher may help). Then move ahead 1 square.",
+                        "On a Go ahead square, move forward 2 squares.",
+                        "The first player to reach FINISH wins. Cheer for each other!"};
+                for (String r : rules) para("\u2022  " + r, tp(Ui.body, z(12), Ui.NAVY), M + 4, BODY - 4, Layout.Alignment.ALIGN_NORMAL, 2);
+                y += z(6);
+            }
+        });
+        blocks.add(new Block(1f) {
+            @Override void draw(float k) {
+                sub("Question cards");
+                List<CharSequence> items = new ArrayList<>();
+                for (int i = 0; i < qa.size() && i < 12; i++) items.add((i + 1) + ".  " + qa.get(i)[0]);
+                columns(items, items.size() > 6 ? 2 : 1, tp(Ui.body, z(12), Ui.NAVY), M + 4, BODY - 4, 20, z(3));
+            }
+        });
+        flow(blocks, "The Treasure Road Game  (continued)", true);
     }
 
+    /** Opening words of a place line that is a note ("No place is named...") rather than a place. */
+    private static final String[] NOT_A_PLACE = {"No place", "No journey", "Scripture does", "Told ", "In the story", "From ", "Not ", "Unknown"};
+
+    /**
+     * The last place of the lesson as a short name for the FINISH square ("The garden of Eden"), or
+     * null when there is no short name. A long name is left out rather than cut off.
+     */
     private static String placeShort(Data.Story[] st) {
-        if (st.length == 0) return "the end";
-        String p = st[st.length - 1].card.place;
-        int cut = p.indexOf(',');
-        return cut > 0 ? p.substring(0, cut) : p;
-    }
-
-    private static String place(Data.Story[] st) {
-        return st.length == 0 ? "the finish" : placeShort(st);
+        if (st.length == 0 || st[st.length - 1].card == null || st[st.length - 1].card.place == null) return null;
+        String p = st[st.length - 1].card.place.trim();
+        for (String note : NOT_A_PLACE) if (p.startsWith(note)) return null;
+        for (char stop : new char[]{'(', ',', ';', ':'}) {
+            int cut = p.indexOf(stop);
+            if (cut > 0) p = p.substring(0, cut);
+        }
+        p = p.trim();
+        return p.isEmpty() || p.length() > 26 ? null : p;
     }
 
     // ---------- answer key ----------
-    private void key(Data.Story[] st, boolean activities, boolean game) {
-        newPage();
-        heading("Answer key", 28, Layout.Alignment.ALIGN_CENTER, 8);
-        if (activities)
-            for (Data.Story s : st) {
-                safe(() -> keyFor(s));
-            }
-        if (game) {
-            sub("Treasure Road Game: question answers");
-            for (int i = 0; i < qa.size() && i < 12; i++)
-                para((i + 1) + ".  " + qa.get(i)[1], tp(Ui.body, 12, Ui.NAVY), M + 4, BODY - 4, Layout.Alignment.ALIGN_NORMAL, 2);
-        }
+    private void key(final Data.Story[] st, final boolean activities, final boolean game) throws Exception {
+        scaled(() -> keyBody(st, activities, game));
     }
 
-    private void keyFor(Data.Story s) {
-        sub(s.title);
-        Games.Grid g = Games.wordSearch(s.words, seed(s));
-        int[] walls = Games.maze(MAZE, MAZE, seed(s) + 1);
-        float cell = Math.min(19f, 230f / g.n), gw = cell * g.n, mc = 22;
-        need(Math.max(gw, mc * MAZE) + 30);
-        float top = y;
-        // word search with every word marked
-        boolean[] on = new boolean[g.n * g.n];
-        for (String w : s.words) markWord(g, w, on);
-        for (int r = 0; r < g.n; r++)
-            for (int k = 0; k < g.n; k++)
-                if (on[r * g.n + k]) box(M + k * cell, top + r * cell, cell, cell, 3, 0xFFFFE08A);
-        frame(M, top, gw, gw, 3, Ui.NAVY, 1);
-        TextPaint letters = tp(Ui.title, cell * .62f, Ui.NAVY);
-        float base = middle(letters);
-        for (int r = 0; r < g.n; r++)
-            for (int k = 0; k < g.n; k++)
-                centred(String.valueOf(g.cells[r * g.n + k]), letters, M + (k + .5f) * cell, top + (r + .5f) * cell + base);
-        float mx = M + gw + 30;
-        drawMaze(mx, top, mc, walls, s.maze[0], s.maze[1], solve(walls));
-        cv.drawText("Word search", M, top + Math.max(gw, mc * MAZE) + 14, tp(Ui.body, 10, Ui.SOFT));
-        cv.drawText("Maze", mx, top + Math.max(gw, mc * MAZE) + 14, tp(Ui.body, 10, Ui.SOFT));
-        y = top + Math.max(gw, mc * MAZE) + 26;
+    private void keyBody(Data.Story[] st, boolean activities, boolean game) {
+        newPage();
+        heading("Answer key", 28, Layout.Alignment.ALIGN_CENTER, 8);
+        List<Block> blocks = new ArrayList<>();
+        if (activities) for (Data.Story s : st) blocks.add(keyBlock(s));
+        if (game) blocks.add(new Block(1f) {
+            @Override void draw(float k) {
+                sub("Treasure Road Game: question answers");
+                List<CharSequence> items = new ArrayList<>();
+                for (int i = 0; i < qa.size() && i < 12; i++) items.add((i + 1) + ".  " + qa.get(i)[1]);
+                columns(items, items.size() > 6 ? 2 : 1, tp(Ui.body, z(12), Ui.NAVY), M + 4, BODY - 4, 20, z(3));
+            }
+        });
+        flow(blocks, "Answer key  (continued)", true);
+    }
 
-        StringBuilder q = new StringBuilder("Quiz:  ");
-        for (int k = 0; k < s.quiz.length; k++)
-            q.append(k == 0 ? "" : "   ").append(k + 1).append(". ").append(s.quiz[k].answers[0]).append(" (").append(s.quiz[k].where).append(")");
-        body(q, 12, 3);
-        body("Fill in the verse:  " + s.blank + "   (" + s.vref + ")", 12, 3);
-        int n = s.match.length;
-        int[] left = order(n, seed(s) + 2, null), right = order(n, seed(s) + 3, left);
-        StringBuilder m = new StringBuilder("Match it:  ");
-        for (int i = 0; i < n; i++) m.append(i == 0 ? "" : ";  ").append(s.match[i][0]).append(" = ").append(s.match[i][1]);
-        body(m, 12, 3);
-        String[] parts = Games.chunks(s.kjv, 8);
-        int[] shuffled = order(parts.length, seed(s) + 4, null);
-        StringBuilder v = new StringBuilder("Verse scramble, in order:  ");
-        for (int i = 0; i < parts.length; i++)
-            for (int k = 0; k < shuffled.length; k++)
-                if (shuffled[k] == i) v.append(letter(k)).append(i + 1 < parts.length ? ", " : "");
-        body(v, 12, 3);
-        if (s.pages.length > 1) {
-            int[] pic = order(s.pages.length, seed(s) + 5, null);
-            StringBuilder o = new StringBuilder("Story order:  ");
-            for (int k = 0; k < pic.length; k++) o.append(letter(k)).append(" = ").append(pic[k] + 1).append(k + 1 < pic.length ? ",  " : "");
-            body(o, 12, 3);
-        }
-        rule();
+    /** One story's whole key: the marked word search, the maze way and every written answer together. */
+    private Block keyBlock(final Data.Story s) {
+        return new Block(.7f) {
+            @Override void draw(float k) {
+                sub(s.title);
+                Games.Grid g = Games.wordSearch(s.words, seed(s));
+                int[] walls = Games.maze(MAZE, MAZE, seed(s) + 1);
+                float cell = Math.min(19f, 230f / g.n) * k * textScale, gw = cell * g.n, mc = 22 * k * textScale;
+                float top = y;
+                // word search with every word marked
+                boolean[] on = new boolean[g.n * g.n];
+                for (String w : s.words) markWord(g, w, on);
+                for (int r = 0; r < g.n; r++)
+                    for (int col = 0; col < g.n; col++)
+                        if (on[r * g.n + col]) box(M + col * cell, top + r * cell, cell, cell, 3, 0xFFFFE08A);
+                frame(M, top, gw, gw, 3, Ui.NAVY, 1);
+                TextPaint letters = tp(Ui.title, cell * .62f, Ui.NAVY);
+                float base = middle(letters);
+                for (int r = 0; r < g.n; r++)
+                    for (int col = 0; col < g.n; col++)
+                        centred(String.valueOf(g.cells[r * g.n + col]), letters, M + (col + .5f) * cell, top + (r + .5f) * cell + base);
+                float mx = M + gw + 30;
+                drawMaze(mx, top, mc, walls, s.maze[0], s.maze[1], solve(walls));
+                cv.drawText("Word search", M, top + Math.max(gw, mc * MAZE) + 14, tp(Ui.body, 10, Ui.SOFT));
+                cv.drawText("Maze", mx, top + Math.max(gw, mc * MAZE) + 14, tp(Ui.body, 10, Ui.SOFT));
+                y = top + Math.max(gw, mc * MAZE) + 26;
+
+                StringBuilder q = new StringBuilder("Quiz:  ");
+                for (int i = 0; i < s.quiz.length; i++)
+                    q.append(i == 0 ? "" : "   ").append(i + 1).append(". ").append(s.quiz[i].answers[0]).append(" (").append(s.quiz[i].where).append(")");
+                body(q, 12, 3);
+                body("Fill in the verse:  " + s.blank + "   (" + s.vref + ")", 12, 3);
+                int n = s.match.length;
+                StringBuilder m = new StringBuilder("Match it:  ");
+                for (int i = 0; i < n; i++) m.append(i == 0 ? "" : ";  ").append(s.match[i][0]).append(" = ").append(s.match[i][1]);
+                body(m, 12, 3);
+                String[] parts = Games.chunks(s.kjv, 8);
+                int[] shuffled = order(parts.length, seed(s) + 4, null);
+                StringBuilder v = new StringBuilder("Verse scramble, in order:  ");
+                for (int i = 0; i < parts.length; i++)
+                    for (int j = 0; j < shuffled.length; j++)
+                        if (shuffled[j] == i) v.append(letter(j)).append(i + 1 < parts.length ? ", " : "");
+                body(v, 12, 3);
+                if (s.pages.length > 1) {
+                    int[] pic = order(s.pages.length, seed(s) + 5, null);
+                    StringBuilder o = new StringBuilder("Story order:  ");
+                    for (int i = 0; i < pic.length; i++) o.append(letter(i)).append(" = ").append(pic[i] + 1).append(i + 1 < pic.length ? ",  " : "");
+                    body(o, 12, 3);
+                }
+                rule();
+            }
+        };
     }
 
     private static void markWord(Games.Grid g, String w, boolean[] on) {

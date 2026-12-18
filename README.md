@@ -1,6 +1,15 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.9.3 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.9.4 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+
+## 1.9.4 - printable lesson kit, no cut or split questions
+
+- Every puzzle, quiz question, verse scramble, story-order row and answer-key entry is now kept whole: the app measures each piece first, shrinks it a little if it will not fit, or moves all of it to the next page. Nothing is cut in half and no answer is pushed away from its puzzle.
+- Match-it words and the FINISH square wrap or are left out instead of being cut off ("Dust of the gr..." is fixed). The verse scramble has one answer box for each piece. Quiz answers have round tick boxes.
+- Pictures are resized to 720 pixels wide and stored once; story-order thumbnails are small copies. A lesson PDF should be about 9-10 MB instead of about 42 MB (estimate from the real pictures, to be confirmed on a phone).
+- Intro and lesson guide use run-in headings in two columns so they fit one page; verses are never split across pages; text is shrunk up to 13 percent when that saves a nearly empty page.
+- Light icons (rays, sun, cloud) sit on a pale disc so they can be seen on paper. In The Seven Days of Creation the Day 7 (rest) match picture is now a bed instead of the sun.
+- Actual Android build and device verification still required: the page-fitting logic was tested on a computer with made-up block sizes and the puzzle logic on all 158 stories, but the PDF has not been opened on a phone yet.
 
 ## 1.9.3 - printable lesson kit
 
