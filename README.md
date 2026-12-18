@@ -1,6 +1,13 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.9.0 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.9.3 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+
+## 1.9.3 - printable lesson kit
+
+- Each lesson page has a new button, Save lesson as PDF to print. The teacher ticks the parts to print (all ticked by default), the app makes the PDF on the phone with Android's own PdfDocument (no library, no internet) and the phone's Save screen stores it. No storage permission is needed.
+- The kit lets a teacher whose children have no phones teach the whole lesson from paper: cover, introduction and lesson guide with the story map, story pages with the felt pictures, the full KJV passage with the words of Jesus in red, words to know, word search, fill in the verse, maze, match it, quiz, verse scramble, story order, a coloring page, a tracing page, the Treasure Road board game, an answer key and a take-home page.
+- Paper size is US Letter; it prints on A4 with Fit to page. Felt board, jigsaw, sword drill and the journal stickers stay in the app.
+- Actual Android build and device verification still required: the PDF code compiles and its puzzle logic was checked on a computer, but the PDF has not been opened on a phone yet.
 
 ## 1.9.2 - graphical assets
 

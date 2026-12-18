@@ -2,12 +2,15 @@ package com.ajleveriza.gardentogoshen;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -34,8 +37,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -964,6 +970,15 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(taughtKey, !taught).apply();
             back();
         }), Ui.wide(this, 12));
+        // Next week's lesson, so the take-home page can name it (not in a DVBS day, where days are swapped freely).
+        String following = null;
+        if (slot < 0) {
+            Data.Lesson[] all = data.lessons[shelf];
+            for (int i = 0; i + 1 < all.length; i++)
+                if (all[i] == l) { following = all[i + 1].title; break; }
+        }
+        final String nextTitle = following;
+        col.addView(Ui.button(this, "Save lesson as PDF to print", Ui.SUN, v -> pdfChoose(l, shelf, when, stories, nextTitle)), Ui.wide(this, 8));
         if (slot >= 0)
             col.addView(Ui.button(this, "Change this day's lesson", Ui.WHITE, v -> changeLesson(shelf, slot)), Ui.wide(this, 8));
         else if (date != 0)
@@ -973,6 +988,104 @@ public class MainActivity extends Activity {
                 prefs.edit().putStringSet(track(shelf) + "ss_skip", skipped).apply();
                 back();
             }), Ui.wide(this, 8));
+    }
+
+    // ---------- printable lesson kit (PDF) ----------
+    private static final int PDF_REQUEST = 7301;
+    private static final String PDF_CACHE = "lesson-pack.pdf";
+    private static final String[] PDF_PARTS = {"Cover and lesson guide", "Story pages with pictures", "Bible passage (KJV, words of Jesus in red)",
+            "Activity pages (word search, maze, match, quiz...)", "Coloring and tracing pages", "Treasure Road board game", "Answer key", "Take-home page"};
+    private static final int[] PDF_FLAGS = {PdfExport.GUIDE, PdfExport.STORY, PdfExport.PASSAGE, PdfExport.ACTIVITIES, PdfExport.COLORING,
+            PdfExport.GAME, PdfExport.KEY, PdfExport.HOME};
+    private String pdfName = "Lesson.pdf";
+
+    /** Lets the teacher tick what to print; everything is ticked, so the kit is complete for children without phones. */
+    private void pdfChoose(final Data.Lesson l, final int shelf, final String when, final String[] numbers, final String next) {
+        final boolean[] on = new boolean[PDF_FLAGS.length];
+        Arrays.fill(on, true);
+        new AlertDialog.Builder(this)
+                .setTitle("Print this lesson")
+                .setMultiChoiceItems(PDF_PARTS, on, (d, which, checked) -> on[which] = checked)
+                .setPositiveButton("Make PDF", (d, which) -> {
+                    int parts = 0;
+                    for (int i = 0; i < on.length; i++) if (on[i]) parts |= PDF_FLAGS[i];
+                    if (parts == 0) Toast.makeText(this, "Tick at least one part.", Toast.LENGTH_SHORT).show();
+                    else pdfBuild(l, shelf, when, numbers, next, parts);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void pdfBuild(final Data.Lesson l, final int shelf, final String when, String[] numbers, final String next, final int parts) {
+        List<Data.Story> list = new ArrayList<>();
+        for (String no : numbers) {
+            Data.Story s = story(no);
+            if (s != null) list.add(s);
+        }
+        final Data.Story[] stories = list.toArray(new Data.Story[0]);
+        final File out = new File(getCacheDir(), PDF_CACHE);
+        final AlertDialog wait = new AlertDialog.Builder(this).setTitle("Making your PDF")
+                .setMessage("This takes a few seconds. Please wait.").setCancelable(false).show();
+        new Thread(() -> {
+            try {
+                final int left = PdfExport.make(this, data, l, shelf, when, next, stories, parts, out);
+                runOnUiThread(() -> {
+                    wait.dismiss();
+                    if (left > 0) Toast.makeText(this, left + " part(s) could not be made and were left out.", Toast.LENGTH_LONG).show();
+                    pdfSave(l.title);
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> {
+                    wait.dismiss();
+                    Toast.makeText(this, "The PDF could not be made on this device.", Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    /** The phone's own "Save as" screen, so the app needs no storage permission. */
+    private void pdfSave(String title) {
+        pdfName = "TreasureRoad " + title.replaceAll("[^A-Za-z0-9 ._-]", "").trim() + ".pdf";
+        Intent pick = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("application/pdf");
+        pick.putExtra(Intent.EXTRA_TITLE, pdfName);
+        try {
+            startActivityForResult(pick, PDF_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "This phone has no screen for saving files.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent intent) {
+        super.onActivityResult(request, result, intent);
+        if (request != PDF_REQUEST || result != RESULT_OK || intent == null || intent.getData() == null) return;
+        final Uri uri = intent.getData();
+        try (InputStream in = new FileInputStream(new File(getCacheDir(), PDF_CACHE));
+             OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new IOException("no output");
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (IOException e) {
+            Toast.makeText(this, "The PDF could not be saved there.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("PDF saved")
+                .setMessage("Open it now? You can print it or send it to another phone.")
+                .setPositiveButton("Open", (d, which) -> {
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(uri, "application/pdf");
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivity(view);
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, "This phone has no app that opens PDF files.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Not now", null)
+                .show();
     }
 
     private void changeLesson(final int shelf, final int slot) {
