@@ -370,11 +370,11 @@ final class PdfExport {
     /** A pale disc behind an icon so light icons (rays, sun, cloud) can still be seen on paper. */
     private void badge(float cx, float cy, float r) {
         fill.setStyle(Paint.Style.FILL);
-        fill.setColor(0xFFFFFFFF);
+        fill.setColor(0xFFE3F1FB);
         cv.drawCircle(cx, cy, r, fill);
         fill.setStyle(Paint.Style.STROKE);
-        fill.setStrokeWidth(.8f);
-        fill.setColor(0xFFC9CEE0);
+        fill.setStrokeWidth(.9f);
+        fill.setColor(0xFFB3C6DE);
         cv.drawCircle(cx, cy, r, fill);
         fill.setStyle(Paint.Style.FILL);
     }
@@ -721,8 +721,20 @@ final class PdfExport {
 
     // ---------- the story ----------
     private void storyPages(Data.Story[] st, boolean passageDone) {
+        boolean first = true;
         for (Data.Story s : st) {
-            newPage();
+            if (first) newPage();
+            else {                                       // a new story starts on the same page when its first picture fits
+                Data.Page one = s.pages[0];
+                StaticLayout L1 = layout(one.text, tp(Ui.body, 15, Ui.NAVY), BODY - 20, Layout.Alignment.ALIGN_NORMAL);
+                need(70 + pictureHeight(one.pic, 380, PIC) + 10 + L1.getHeight() + 16);
+                if (y > floor + 1) {
+                    y += 6;
+                    rule();
+                    y += 10;
+                }
+            }
+            first = false;
             heading(s.title, 24, Layout.Alignment.ALIGN_CENTER, 0);
             para(s.ref + "   -   " + s.where, tp(Ui.body, 11, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 10);
             for (Data.Page pg : s.pages) {
@@ -739,11 +751,27 @@ final class PdfExport {
     }
 
     private void passages(Data.Story[] st, final boolean withWords) {
-        for (final Data.Story s : st) safe(() -> scaled(() -> passageBody(s, withWords)));
+        safe(() -> scaled(() -> {
+            boolean first = true;
+            for (final Data.Story s : st) {
+                final boolean one = first;
+                safe(() -> passageBody(s, withWords, one));
+                first = false;
+            }
+        }));
     }
 
-    private void passageBody(Data.Story s, boolean withWords) {
-        newPage();
+    /** Each passage starts on a new page only when the page before has too little room left. */
+    private void passageBody(Data.Story s, boolean withWords, boolean first) {
+        if (first) newPage();
+        else {
+            need(z(120));
+            if (y > floor + 1) {
+                y += 8;
+                rule();
+                y += 10;
+            }
+        }
         heading("Bible passage (KJV)", 22, Layout.Alignment.ALIGN_CENTER, 0);
         para(s.where, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 6);
         boolean red = false;
@@ -879,7 +907,7 @@ final class PdfExport {
                 sub("Fill in the verse");
                 String shown = s.kjv;
                 Matcher m = Pattern.compile("(?i)\\b" + Pattern.quote(s.blank) + "\\b").matcher(shown);
-                if (m.find()) shown = shown.substring(0, m.start()) + "__________" + shown.substring(m.end());
+                shown = m.replaceAll("__________");       // every place, so the answer never shows
                 para(quote(shown, s.red, "\n" + s.vref + " (KJV)"), tp(Ui.body, z(14), Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_NORMAL, z(4));
                 List<String> choices = new ArrayList<>(Arrays.asList(s.choices));
                 Collections.shuffle(choices, new Random(seed(s)));
@@ -911,10 +939,10 @@ final class PdfExport {
                 int n = s.match.length;
                 int[] left = order(n, seed(s) + 2, null), right = order(n, seed(s) + 3, left);
                 TextPaint word = tp(Ui.body, z(13), Ui.NAVY);
-                float lw = 118, icon = 32 * Math.max(k, .85f) * textScale, yy = top + 17 + how.getHeight() + 8;
+                float lw = 118, icon = 40 * Math.max(k, .85f) * textScale, yy = top + 17 + how.getHeight() + 8;
                 for (int i = 0; i < n; i++) {
                     StaticLayout L = layout(s.match[left[i]][0], word, lw, Layout.Alignment.ALIGN_NORMAL);
-                    float rh = Math.max(36 * Math.max(k, .85f) * textScale, L.getHeight() + 10), cy = yy + rh / 2;
+                    float rh = Math.max(46 * Math.max(k, .85f) * textScale, L.getHeight() + 10), cy = yy + rh / 2;
                     cv.save();
                     cv.translate(x2, cy - L.getHeight() / 2f);
                     L.draw(cv);
@@ -1069,62 +1097,137 @@ final class PdfExport {
 
     // ---------- coloring and tracing ----------
     /** The coloring picture and the tracing shape of a story, both drawn as in the app. */
-    private void coloring(Data.Story s) {
-        newPage();
-        heading("Color it and trace it", 24, Layout.Alignment.ALIGN_CENTER, 0);
-        para(s.title, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 8);
-        int best = 0;
-        for (int i = 1; i < s.pages.length; i++)
-            if (s.pages[i].art.split(";").length > s.pages[best].art.split(";").length) best = i;
-        float w = 450, h = w * Art.H / Art.W, x = M + (BODY - w) / 2;
-        RectF at = new RectF(x, y, x + w, y + h);
-        box(x, y, w, h, 10, Ui.WHITE);
-        cv.save();
-        Path clip = new Path();
-        clip.addRoundRect(at, 10, 10, Path.Direction.CW);
-        cv.clipPath(clip);
-        Art.scene(new CanvasPen(cv, x, y, w / Art.W), s.pages[best].art, true);
-        cv.restore();
-        frame(x, y, w, h, 10, Ui.NAVY, 1.4f);
-        y += h + 16;
-        safe(() -> trace(s));
+    /** Objects from the story with a clean outline to color: label and picture name. */
+    private List<String[]> colorItems(Data.Story s) {
+        List<String[]> out = new ArrayList<>();
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        for (String[] m : s.match) {
+            if (out.size() == 6 || !seen.add(m[1])) continue;
+            if (IconAssets.outline(c, m[1], true) != null) out.add(new String[]{m[0], m[1]});
+        }
+        if (out.size() < 6 && seen.add(s.trace) && IconAssets.outline(c, s.trace, true) != null)
+            out.add(new String[]{Character.toUpperCase(s.trace.charAt(0)) + s.trace.substring(1), s.trace});
+        return out;
     }
 
-    private void trace(Data.Story s) {
-        float side = 190;
-        need(side + 30);
-        float top = y;
-        float[][] shape = Games.traceShape(s.trace);
-        box(M, top, side, side, 8, Ui.WHITE);
-        frame(M, top, side, side, 8, Ui.NAVY, 1.2f);
+    /** Draws outlines given in a 100 x 100 box; dashed for tracing. */
+    private void lines(float[][] shape, float x, float top, float side, float width, int color, boolean dashed) {
         float k = side / 100;
         fill.setStyle(Paint.Style.STROKE);
         fill.setStrokeCap(Paint.Cap.ROUND);
         fill.setStrokeJoin(Paint.Join.ROUND);
-        fill.setStrokeWidth(1.6f * k);
-        fill.setColor(0xFF7A83AD);
-        fill.setPathEffect(new DashPathEffect(new float[]{2 * k, 2.6f * k}, 0));
+        fill.setStrokeWidth(width);
+        fill.setColor(color);
+        fill.setPathEffect(dashed ? new DashPathEffect(new float[]{3.2f, 3.6f}, 0) : null);
         Path path = new Path();
         for (float[] line : shape) {
+            if (line.length < 4) continue;
             path.reset();
-            path.moveTo(M + line[0] * k, top + line[1] * k);
-            for (int i = 2; i + 1 < line.length; i += 2) path.lineTo(M + line[i] * k, top + line[i + 1] * k);
+            path.moveTo(x + line[0] * k, top + line[1] * k);
+            for (int i = 2; i + 1 < line.length; i += 2) path.lineTo(x + line[i] * k, top + line[i + 1] * k);
             cv.drawPath(path, fill);
         }
         fill.setPathEffect(null);
         fill.setStrokeCap(Paint.Cap.BUTT);
         fill.setStyle(Paint.Style.FILL);
-        float tx = M + side + 26;
+    }
+
+    private void coloring(Data.Story s) {
+        newPage();
+        heading("Color it and trace it", 24, Layout.Alignment.ALIGN_CENTER, 0);
+        para(s.title, tp(Ui.body, 12, Ui.SOFT), M, BODY, Layout.Alignment.ALIGN_CENTER, 8);
+        List<String[]> items = colorItems(s);
+        if (items.size() >= 2) {
+            para("Color the pictures from the story. Look at the story pictures for ideas.", tp(Ui.body, 12.5f, Ui.NAVY), M, BODY, Layout.Alignment.ALIGN_CENTER, 10);
+            int n = items.size(), cols = n <= 4 ? 2 : 3, rows = (n + cols - 1) / cols;
+            float gap = 14, cellW = (BODY - gap * (cols - 1)) / cols;
+            float avail = H - BOTTOM - y - 236;          // the tracing part below needs about 236 points
+            float band = 38, side = Math.min(cellW - 16, avail / rows - band - 12);
+            side = Math.max(side, 90);
+            TextPaint label = tp(Ui.title, cols == 3 ? 12 : 13, Ui.NAVY);
+            for (int r = 0; r < rows; r++) {
+                float top = y;
+                for (int col = 0; col < cols; col++) {
+                    int i = r * cols + col;
+                    if (i >= n) break;
+                    float cx = M + col * (cellW + gap);
+                    frame(cx, top, cellW, side + band, 10, 0xFFC9CEE0, 1);
+                    float[][] shape = IconAssets.outline(c, items.get(i)[1], true);
+                    lines(shape, cx + (cellW - side) / 2, top + 6, side - 8, 2f, Ui.NAVY, false);
+                    StaticLayout L = layout(items.get(i)[0], label, cellW - 12, Layout.Alignment.ALIGN_CENTER);
+                    cv.save();
+                    cv.translate(cx + 6, top + side + 4);
+                    L.draw(cv);
+                    cv.restore();
+                }
+                y = top + side + band + 12;
+            }
+        } else {
+            int best = 0;                                // no clean pictures: the drawn scene, as before
+            for (int i = 1; i < s.pages.length; i++)
+                if (s.pages[i].art.split(";").length > s.pages[best].art.split(";").length) best = i;
+            float w = 450, h = w * Art.H / Art.W, x = M + (BODY - w) / 2;
+            RectF at = new RectF(x, y, x + w, y + h);
+            box(x, y, w, h, 10, Ui.WHITE);
+            cv.save();
+            Path clip = new Path();
+            clip.addRoundRect(at, 10, 10, Path.Direction.CW);
+            cv.clipPath(clip);
+            Art.scene(new CanvasPen(cv, x, y, w / Art.W), s.pages[best].art, true);
+            cv.restore();
+            frame(x, y, w, h, 10, Ui.NAVY, 1.4f);
+            y += h + 16;
+        }
+        safe(() -> trace(s));
+    }
+
+    private void trace(Data.Story s) {
+        float side = 200;
+        need(side + 30);
+        float top = y;
+        box(M, top, side, side, 8, Ui.WHITE);
+        frame(M, top, side, side, 8, Ui.NAVY, 1.2f);
+        float[][] shape = IconAssets.outline(c, s.trace, false);
+        if (shape != null) lines(shape, M + 14, top + 14, side - 28, 2.2f, 0xFF5A6390, true);
+        else {
+            float k = side / 100;
+            fill.setStyle(Paint.Style.STROKE);
+            fill.setStrokeCap(Paint.Cap.ROUND);
+            fill.setStrokeJoin(Paint.Join.ROUND);
+            fill.setStrokeWidth(1.6f * k);
+            fill.setColor(0xFF7A83AD);
+            fill.setPathEffect(new DashPathEffect(new float[]{2 * k, 2.6f * k}, 0));
+            Path path = new Path();
+            for (float[] line : Games.traceShape(s.trace)) {
+                path.reset();
+                path.moveTo(M + line[0] * k, top + line[1] * k);
+                for (int i = 2; i + 1 < line.length; i += 2) path.lineTo(M + line[i] * k, top + line[i + 1] * k);
+                cv.drawPath(path, fill);
+            }
+            fill.setPathEffect(null);
+            fill.setStrokeCap(Paint.Cap.BUTT);
+            fill.setStyle(Paint.Style.FILL);
+        }
+        float tx = M + side + 26, tw = W - M - tx;
         TextPaint head = tp(Ui.title, 15, Ui.NAVY), small = tp(Ui.body, 12.5f, Ui.NAVY);
         cv.drawText("Trace it", tx, top + 14, head);
         cv.drawText("Trace the dotted " + s.trace + " with a pencil.", tx, top + 34, small);
-        cv.drawText("Then write your name:", tx, top + 74, small);
+        cv.drawText("Now trace the word:", tx, top + 62, small);
+        String word = s.trace.toUpperCase(Locale.ROOT);
+        TextPaint big = tp(Ui.title, 46, Ui.NAVY);
+        while (big.measureText(word) > tw && big.getTextSize() > 24) big.setTextSize(big.getTextSize() - 2);
+        Path letters = new Path();
+        big.getTextPath(word, 0, word.length(), tx, top + 118, letters);
         fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(1.3f);
+        fill.setColor(0xFF5A6390);
+        fill.setPathEffect(new DashPathEffect(new float[]{2.4f, 2.6f}, 0));
+        cv.drawPath(letters, fill);
+        fill.setPathEffect(null);
+        cv.drawText("Write your name:", tx, top + 156, small);
         fill.setStrokeWidth(1);
         fill.setColor(Ui.NAVY);
-        cv.drawLine(tx, top + 112, W - M, top + 112, fill);
-        cv.drawText("Draw your own " + s.trace + " here:", tx, top + 142, small);
-        frame(tx, top + 150, W - M - tx, 36, 4, 0xFFC9C2B0, 1);
+        cv.drawLine(tx, top + 190, W - M, top + 190, fill);
         fill.setStyle(Paint.Style.FILL);
         y = top + side + 10;
     }

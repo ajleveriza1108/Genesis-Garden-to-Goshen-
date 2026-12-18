@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.util.LruCache;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
 import java.util.HashSet;
 
 /** Bundled offline icons. Decorative symbols are separate from exact game objects. */
@@ -34,6 +35,37 @@ final class IconAssets {
         Bitmap b = decorative ? load(c, "ui_" + name) : null;
         return b == null ? load(c, name) : b;
     }
+    private static final HashMap<String, float[][]> LINES = new HashMap<>();
+
+    /**
+     * Clean outlines of an exact object picture in a 100 x 100 box, made from the picture itself (see Outline).
+     * inside = true adds the lines between its main colours, for coloring; false gives the outer shape, for tracing.
+     * Null when there is no picture for that name.
+     */
+    static float[][] outline(Context c, String name, boolean inside) {
+        String key = name + (inside ? "+" : "");
+        synchronized (LINES) {
+            if (LINES.containsKey(key)) return LINES.get(key);
+        }
+        float[][] out = null;
+        Bitmap b = load(c, name);
+        if (b != null) {
+            try {
+                int w = b.getWidth(), h = b.getHeight();
+                int[] px = new int[w * h];
+                b.getPixels(px, 0, w, 0, 0, w, h);
+                out = inside ? Outline.drawing(px, w, h, 5) : Outline.outer(px, w, h);
+                if (out.length == 0) out = null;
+            } catch (RuntimeException | OutOfMemoryError e) {
+                out = null;
+            }
+        }
+        synchronized (LINES) {
+            LINES.put(key, out);
+        }
+        return out;
+    }
+
     static void draw(Context c, Canvas canvas, String name, float x, float y, float side, boolean decorative) {
         Bitmap b = picture(c, name, decorative);
         if (b != null) canvas.drawBitmap(b, null, new RectF(x, y, x + side, y + side), PAINT);

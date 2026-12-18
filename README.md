@@ -1,6 +1,18 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.9.4 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.9.5 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+
+## 1.9.5 - clean coloring and tracing, free and premium
+
+- Free for every child: every story complete, the Bible passage, the memory verse, the quiz, My Journal and one game per story. The free game changes from story to story (Fill in the Verse, Match It, Maze, Word Search, Color It, Trace It, Story Order, Verse Scramble, Jigsaw, Felt Board), so a child can try every kind.
+- Premium: all the games in every story, the DVBS and Sunday School planners and the printable PDF lessons. A locked game shows a star; a child who taps it is told to ask a grown-up, and buying is never offered to a child.
+- Premium is not sold yet (Premium.SELLING = false), so everything stays open. Grown-ups > Premium (testing) > Preview the free app shows what a child without premium gets.
+- New Outline.java makes clean outlines from the app's own object pictures (46 of them). Trace It in the app and in the PDF now uses the real outline of the picture, with the picture faintly behind it in the app. Pictures without an image keep the old drawn shape.
+- PDF Color it page: large clean outlines of the story's objects with their names, instead of the drawn doodle scene. A story with fewer than two such pictures keeps the old scene. Trace it also has the word in dotted letters to trace.
+- PDF: Match it icons are bigger and sit on a pale blue disc; stories and Bible passages start on the same page when there is room, so fewer half-empty pages.
+- Fill in the Verse blanks the word everywhere it appears in the verse (5 verses had it twice: 37.2, 39.1, 41.3, 42.1, 47.1).
+- Match pictures checked against the KJV text: The Pearl of Great Price had a camel that is not in Matthew 13; The Marriage Feast had a door that is not in Matthew 22; seven others got a closer picture or label.
+- Actual Android build and device verification still required: the outline maker was run on a computer on all 46 pictures; the new pages were not seen on a phone.
 
 ## 1.9.4 - printable lesson kit, no cut or split questions
 

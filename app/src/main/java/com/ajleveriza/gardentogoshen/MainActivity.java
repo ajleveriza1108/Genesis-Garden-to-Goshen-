@@ -632,7 +632,9 @@ public class MainActivity extends Activity {
         tile.setClickable(true);
         tile.setFocusable(true);
         tile.setOnClickListener(v -> {
-            List<Data.Story> list = shelf(book());
+            List<Data.Story> list = new ArrayList<>();
+            for (Data.Story st : shelf(book())) if (Premium.open(prefs, at(st), key)) list.add(st);
+            if (list.isEmpty()) list = shelf(book());
             open(list.get(random.nextInt(list.size())), key);
         });
         return tile;
@@ -714,6 +716,18 @@ public class MainActivity extends Activity {
         plans.addView(Ui.text(this, "Dated lesson plans for your own church calendar.", 15, Ui.NAVY), Ui.wide(this, 4));
         plans.addView(Ui.button(this, "DVBS calendar", Ui.CORAL, v -> premium(this::dvbs)), Ui.wide(this, 10));
         plans.addView(Ui.button(this, "Sunday School calendar", Ui.LEAF, v -> premium(this::school)), Ui.wide(this, 8));
+        if (!Premium.SELLING) {
+            final boolean preview = prefs.getBoolean("preview_free", false);
+            LinearLayout p = card(col, 8);
+            p.addView(Ui.heading(this, "★ Premium (testing)", 19));
+            p.addView(Ui.text(this, preview ? "You are seeing the free app, as a child without premium sees it."
+                    : "Everything is open while premium is not yet sold.", 15, Ui.NAVY), Ui.wide(this, 4));
+            p.addView(Ui.button(this, preview ? "Show everything again" : "Preview the free app", Ui.SUN, v -> {
+                prefs.edit().putBoolean("preview_free", !preview).apply();
+                again();
+            }), Ui.wide(this, 10));
+            p.addView(Ui.button(this, "What premium includes", Ui.WHITE, v -> go(() -> premiumInfo(null, null))), Ui.wide(this, 8));
+        }
         note(col, "Teaching with this app", "1. Pray first.\n2. Read the Bible passage aloud from the King James Version.\n"
                 + "3. Let a child read the story pages.\n4. Ask them to tell it back in their own words.\n"
                 + "5. Play one or two games, then write in My Journal.\n\nFor Sunday School or DVBS, one story fills a lesson of about 30 to 45 minutes.");
@@ -736,7 +750,7 @@ public class MainActivity extends Activity {
         note(col, "Parables to teach with care", "The Unjust Steward: Jesus praised wise planning, never cheating.\n\n"
                 + "The Wicked Husbandmen and The Marriage Feast speak of judgment. Teach them with God's patience and invitation.\n\n"
                 + "The Rich Man and Lazarus: best for ages 10 to 15. Some teachers hold it is a true account, since Jesus names Lazarus.");
-        note(col, "About", "Treasure Road Bible\nVersion 1.9.2\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
+        note(col, "About", "Treasure Road Bible\nVersion " + version() + "\n\nGenesis: Garden to Goshen\nGenesis 1–50 in " + shelf(0).size() + " children's stories. "
                 + "The verses left out for children are in this Grown-ups corner, so the whole book is here.\n\n"
                 + "Exodus: Out of Egypt\nExodus 1–40 in " + shelf(2).size() + " stories. "
                 + "The laws and building details that are long for children are told briefly.\n\n"
@@ -748,13 +762,43 @@ public class MainActivity extends Activity {
     }
 
     // ---------- lesson planner (premium) ----------
-    /** Turn on when Google Play billing is added. Until then both planners stay open for testing. */
-    private static final boolean PREMIUM_LOCKED = false;
     private int quarter = -1;
 
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
     private void premium(Runnable screen) {
-        if (PREMIUM_LOCKED) Toast.makeText(this, "The lesson planner is a premium feature.", Toast.LENGTH_LONG).show();
-        else go(screen);
+        if (Premium.owned(prefs)) go(screen);
+        else go(() -> premiumInfo(null, null));
+    }
+
+    /** What premium adds. Children are sent to a grown-up; buying is never offered to a child. */
+    private void premiumInfo(final Data.Story s, String key) {
+        LinearLayout col = scroll(screen("★ Premium", "Ask a grown-up", Ui.SUN));
+        if (s != null) {
+            String free = Premium.freeGame(at(s));
+            String name = free;
+            for (int i = 0; i < ACTIVITIES.length; i++) if (ACTIVITIES[i].equals(free)) name = LABELS[i];
+            note(col, "This game is part of premium", "The whole story, the Bible passage, the quiz, My Journal and "
+                    + name + " are free in this story. Every story has a different free game, so you can try them all.");
+            col.addView(Ui.button(this, "Play " + name, Ui.LEAF, v -> {
+                stack.remove(stack.size() - 1);
+                open(s, free);
+            }), Ui.wide(this, 8));
+        }
+        note(col, "Free for every child", "Every Bible story, complete, with its pictures\nThe Bible passage (KJV) and the memory verse\n"
+                + "The quiz and My Journal\nOne game in every story\nNo ads, no account, no internet needed");
+        note(col, "Premium adds", "All 10 games in every story: Fill in the Verse, Match It, Maze, Word Search, Color It, Trace It, "
+                + "Story Order, Verse Scramble, Jigsaw and Felt Board\n\nFor teachers: the DVBS and Sunday School calendars, "
+                + "and printable PDF lessons with story pages, activities, coloring, the board game, answer key and take-home page\n\n"
+                + "New books of the Bible as they are added");
+        note(col, "For grown-ups", Premium.SELLING ? "Buying is in the Grown-ups corner." : "Premium will be sold in the Google Play version. "
+                + "For now everything is open; Grown-ups can turn on \"Preview the free app\" to see what children get for free.");
     }
 
     /** Draws the current screen again after the teacher changes something. */
@@ -1201,7 +1245,9 @@ public class MainActivity extends Activity {
             tile.setBackground(Ui.raised(this, COLOURS[i]));
             tile.setPadding(dp(8), dp(10), dp(8), dp(14));
             tile.addView(ArtView.uiIcon(this, ACTIVITIES[i]), new LinearLayout.LayoutParams(dp(54), dp(54)));
-            TextView label = Ui.heading(this, LABELS[i] + (isDone(s, key) ? "  ✓" : ""), 16);
+            boolean locked = !Premium.open(prefs, at(s), key);
+            if (locked) tile.setAlpha(.55f);
+            TextView label = Ui.heading(this, (locked ? "★ " : "") + LABELS[i] + (isDone(s, key) ? "  ✓" : ""), 16);
             label.setGravity(Gravity.CENTER);
             tile.addView(label, Ui.wide(this, 4));
             tile.setClickable(true);
@@ -1220,6 +1266,10 @@ public class MainActivity extends Activity {
     }
 
     private void open(Data.Story s, String key) {
+        if (!Premium.open(prefs, at(s), key)) {
+            go(() -> premiumInfo(s, key));
+            return;
+        }
         switch (key) {
             case "read": readPage = -1; go(() -> read(s)); break;
             case "color": go(() -> color(s)); break;
@@ -1673,9 +1723,8 @@ public class MainActivity extends Activity {
 
     private void verse(final Data.Story s) {
         LinearLayout col = scroll(screen("Fill in the Verse", s.title, Ui.SUN));
-        final Matcher m = Pattern.compile("\\b" + Pattern.quote(s.blank) + "\\b").matcher(s.kjv);
-        m.find();
-        final String gap = s.kjv.substring(0, m.start()) + "______" + s.kjv.substring(m.end());
+        // Every place the word appears is blanked, so the verse never shows the answer.
+        final String gap = Pattern.compile("\\b" + Pattern.quote(s.blank) + "\\b").matcher(s.kjv).replaceAll("______");
         LinearLayout c = card(col, 8);
         final TextView t = Ui.text(this, "", 22, Ui.NAVY);
         words(t, said(gap, s.red), s.book());

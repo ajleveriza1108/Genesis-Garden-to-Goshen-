@@ -18,6 +18,7 @@ final class TraceView extends View {
     private final float[] samples;
     private final boolean[] hit;
     private final String name;
+    private final android.graphics.Bitmap picture;
     private final Listener listener;
     private final ArrayList<ArrayList<float[]>> strokes = new ArrayList<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -28,7 +29,9 @@ final class TraceView extends View {
         super(c);
         this.name = name;
         this.listener = listener;
-        shape = Games.traceShape(name);
+        float[][] drawn = IconAssets.outline(c, name, false);   // the outline of the app's own picture when there is one
+        shape = drawn != null ? drawn : Games.traceShape(name);
+        picture = drawn != null ? IconAssets.picture(c, name, false) : null;
         samples = Games.samples(shape, 2);
         hit = new boolean[samples.length / 2];
         setContentDescription("Trace the " + name);
@@ -50,7 +53,8 @@ final class TraceView extends View {
         paint.setColor(Ui.WHITE);
         canvas.drawRoundRect(new android.graphics.RectF(left, top, left + side, top + side), 6 * scale, 6 * scale, paint);
         canvas.saveLayerAlpha(left, top, left + side, top + side, 46);
-        Art.icon(new CanvasPen(canvas, left, top, scale), name, false);
+        if (picture != null) canvas.drawBitmap(picture, null, new android.graphics.RectF(left, top, left + side, top + side), null);
+        else Art.icon(new CanvasPen(canvas, left, top, scale), name, false);
         canvas.restore();
 
         paint.setStyle(Paint.Style.STROKE);
