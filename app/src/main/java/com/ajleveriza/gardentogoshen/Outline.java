@@ -22,25 +22,30 @@ final class Outline {
 
     /** The outer shape plus the lines between the main colours inside it. */
     static float[][] drawing(int[] argb, int w, int h, int colours) {
-        List<float[]> out = new ArrayList<>();
-        for (float[] l : outer(argb, w, h)) out.add(l);
         int n = w * h;
         boolean[] solid = new boolean[n];
+        for (int i = 0; i < n; i++) solid[i] = (argb[i] >>> 24) >= 128;
+        // The thin shaded rim of a picture is not a colour of its own: colours are taken from inside it
+        // and then spread out to the edge, so the outer edge is drawn once.
+        int rim = Math.max(2, w / 32);
+        boolean[] inner = solid.clone();
+        for (int r = 0; r < rim; r++) inner = erode(inner, w, h);
         float[][] px = new float[n][];
         int count = 0;
-        for (int i = 0; i < n; i++) {
-            int c = argb[i];
-            if ((c >>> 24) < 128) continue;
-            solid[i] = true;
-            px[i] = lab(c);
-            count++;
+        for (int i = 0; i < n; i++) if (inner[i]) { px[i] = lab(argb[i]); count++; }
+        if (count < 50) return outer(argb, w, h);
+        int[] label = cluster(px, inner, colours);
+        label = mode(label, w, h);
+        label = mode(label, w, h);
+        for (int r = 0; r < w + h; r++) {                // until every connected part has a colour
+            int[] next = spread(label, solid, w, h);
+            if (java.util.Arrays.equals(next, label)) break;
+            label = next;
         }
-        if (count < 50) return out.toArray(new float[0][]);
-        int[] label = cluster(px, solid, colours);
-        label = mode(label, w, h);
-        label = mode(label, w, h);
+        for (int i = 0; i < n; i++) if (solid[i] && label[i] < 0) label[i] = colours;   // thin loose parts
         float min = area(w, 3.2f);
-        for (int k = 0; k < colours; k++) {
+        List<float[]> out = new ArrayList<>();
+        for (int k = 0; k <= colours; k++) {
             float[] f = new float[n];
             boolean any = false;
             for (int i = 0; i < n; i++) if (label[i] == k) { f[i] = 1; any = true; }
@@ -48,7 +53,36 @@ final class Outline {
             f = blur(f, w, h);
             for (float[] l : lines(f, w, h, .5f, min, w * .006f)) out.add(l);
         }
+        if (out.isEmpty()) return outer(argb, w, h);
+        // Biggest first: drawn filled white and then outlined in this order, each shape covers the edge
+        // of the one under it, so two colours that meet give one line, not two.
+        java.util.Collections.sort(out, (x, y) -> Float.compare(Math.abs(shoelace(y)), Math.abs(shoelace(x))));
         return out.toArray(new float[0][]);
+    }
+
+    private static boolean[] erode(boolean[] m, int w, int h) {
+        boolean[] o = new boolean[m.length];
+        for (int y = 1; y + 1 < h; y++)
+            for (int x = 1; x + 1 < w; x++) {
+                int i = y * w + x;
+                o[i] = m[i] && m[i - 1] && m[i + 1] && m[i - w] && m[i + w];
+            }
+        return o;
+    }
+
+    /** Unlabelled picture pixels take the colour group of a labelled neighbour. */
+    private static int[] spread(int[] label, boolean[] solid, int w, int h) {
+        int[] o = label.clone();
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (!solid[i] || label[i] >= 0) continue;
+                if (x > 0 && label[i - 1] >= 0) o[i] = label[i - 1];
+                else if (x + 1 < w && label[i + 1] >= 0) o[i] = label[i + 1];
+                else if (y > 0 && label[i - w] >= 0) o[i] = label[i - w];
+                else if (y + 1 < h && label[i + w] >= 0) o[i] = label[i + w];
+            }
+        return o;
     }
 
     /** Smallest area kept, as a share of the picture: percent of the 100 x 100 box. */
@@ -102,9 +136,29 @@ final class Outline {
             float s = 100f / Math.max(w, h);
             for (int i = 0; i < p.length; i++) p[i] = (p[i] - 1) * s;
             if (Math.abs(shoelace(p)) < minArea) continue;
-            out.add(simplify(p, tolerance * s));
+            out.add(smooth(simplify(p, tolerance * s), 2));
         }
         return out.toArray(new float[0][]);
+    }
+
+    /** Rounds the corners of a closed line (Chaikin), so outlines look drawn, not jagged. */
+    static float[] smooth(float[] p, int times) {
+        for (int t = 0; t < times; t++) {
+            int n = p.length / 2 - 1;                       // the last point repeats the first
+            if (n < 3) return p;
+            float[] q = new float[n * 4 + 2];
+            for (int i = 0; i < n; i++) {
+                float ax = p[i * 2], ay = p[i * 2 + 1], bx = p[(i + 1) * 2], by = p[(i + 1) * 2 + 1];
+                q[i * 4] = .75f * ax + .25f * bx;
+                q[i * 4 + 1] = .75f * ay + .25f * by;
+                q[i * 4 + 2] = .25f * ax + .75f * bx;
+                q[i * 4 + 3] = .25f * ay + .75f * by;
+            }
+            q[n * 4] = q[0];
+            q[n * 4 + 1] = q[1];
+            p = q;
+        }
+        return p;
     }
 
     private static void join(HashMap<Integer, int[]> link, int a, int b) {

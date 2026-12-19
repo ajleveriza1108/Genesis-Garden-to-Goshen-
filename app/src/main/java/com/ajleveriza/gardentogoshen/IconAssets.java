@@ -49,6 +49,7 @@ final class IconAssets {
         }
         float[][] out = null;
         Bitmap b = load(c, name);
+        if (b == null) b = drawn(name);                     // pictures that are only drawn in code, like the harp
         if (b != null) {
             try {
                 int w = b.getWidth(), h = b.getHeight();
@@ -64,6 +65,22 @@ final class IconAssets {
             LINES.put(key, out);
         }
         return out;
+    }
+
+    /** A drawn-only picture on a see-through square, so it can be outlined like the others. */
+    private static Bitmap drawn(String name) {
+        try {
+            int side = 160;
+            Bitmap b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(b);
+            Art.icon(new CanvasPen(canvas, 0, 0, side / 100f), name, false);
+            int[] px = new int[side * side];
+            b.getPixels(px, 0, side, 0, 0, side, side);
+            for (int p : px) if ((p >>> 24) > 0) return b;
+            return null;                                  // nothing was drawn for this name
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;
+        }
     }
 
     static void draw(Context c, Canvas canvas, String name, float x, float y, float side, boolean decorative) {

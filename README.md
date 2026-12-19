@@ -1,6 +1,14 @@
 # Treasure Road Bible
 
-A Bible story app for children (King James Version). Version 1.9.5 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+A Bible story app for children (King James Version). Version 1.9.6 has three books: all of Genesis, chapters 1 to 50, in 83 children's stories, all of Exodus, chapters 1 to 40, in 37 stories, and 38 parables of Jesus, with every story unlocked.
+
+## 1.9.6 - coloring and tracing pages cleaned up
+
+- Color it outlines are drawn once: colours are taken from inside the picture's shaded rim, and each shape is filled white before its outline, so edges are single lines instead of double, wobbly ones. Lines are smoothed, and thin parts (stems, horns, feet) are kept.
+- Pictures that are only drawn in code (harp, man, rays and others) are now outlined the same way, so they also get a clean trace and color shape.
+- Trace it: the word is in light grey letters on handwriting lines, with a second set of lines to write it alone, then a name line.
+- The rest of a color page becomes a "Draw your favorite part of the story" box instead of empty paper. A single picture in the last row is centred.
+- Actual Android build and device verification still required.
 
 ## 1.9.5 - clean coloring and tracing, free and premium
 

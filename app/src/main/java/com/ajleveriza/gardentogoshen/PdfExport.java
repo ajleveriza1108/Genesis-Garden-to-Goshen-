@@ -1125,6 +1125,14 @@ final class PdfExport {
             path.reset();
             path.moveTo(x + line[0] * k, top + line[1] * k);
             for (int i = 2; i + 1 < line.length; i += 2) path.lineTo(x + line[i] * k, top + line[i + 1] * k);
+            if (!dashed) {                               // white first, so the shape covers the edge under it: one line, not two
+                path.close();
+                fill.setStyle(Paint.Style.FILL);
+                fill.setColor(Ui.WHITE);
+                cv.drawPath(path, fill);
+                fill.setStyle(Paint.Style.STROKE);
+                fill.setColor(color);
+            }
             cv.drawPath(path, fill);
         }
         fill.setPathEffect(null);
@@ -1147,10 +1155,11 @@ final class PdfExport {
             TextPaint label = tp(Ui.title, cols == 3 ? 12 : 13, Ui.NAVY);
             for (int r = 0; r < rows; r++) {
                 float top = y;
-                for (int col = 0; col < cols; col++) {
+                int inRow = Math.min(cols, n - r * cols);
+                float shift = (cols - inRow) * (cellW + gap) / 2;     // a short last row is centred
+                for (int col = 0; col < inRow; col++) {
                     int i = r * cols + col;
-                    if (i >= n) break;
-                    float cx = M + col * (cellW + gap);
+                    float cx = M + shift + col * (cellW + gap);
                     frame(cx, top, cellW, side + band, 10, 0xFFC9CEE0, 1);
                     float[][] shape = IconAssets.outline(c, items.get(i)[1], true);
                     lines(shape, cx + (cellW - side) / 2, top + 6, side - 8, 2f, Ui.NAVY, false);
@@ -1212,24 +1221,40 @@ final class PdfExport {
         TextPaint head = tp(Ui.title, 15, Ui.NAVY), small = tp(Ui.body, 12.5f, Ui.NAVY);
         cv.drawText("Trace it", tx, top + 14, head);
         cv.drawText("Trace the dotted " + s.trace + " with a pencil.", tx, top + 34, small);
-        cv.drawText("Now trace the word:", tx, top + 62, small);
+        cv.drawText("Trace the word, then write it.", tx, top + 60, small);
         String word = s.trace.toUpperCase(Locale.ROOT);
-        TextPaint big = tp(Ui.title, 46, Ui.NAVY);
-        while (big.measureText(word) > tw && big.getTextSize() > 24) big.setTextSize(big.getTextSize() - 2);
-        Path letters = new Path();
-        big.getTextPath(word, 0, word.length(), tx, top + 118, letters);
+        TextPaint big = tp(Ui.body, 40, 0xFFB9BFD6);           // light grey letters to write over
+        while (big.measureText(word) > tw - 8 && big.getTextSize() > 22) big.setTextSize(big.getTextSize() - 2);
+        float cap = big.getTextSize() * .72f;
+        writingLines(tx, top + 112, tw, cap);
+        cv.drawText(word, tx + 4, top + 112, big);
+        writingLines(tx, top + 112 + cap + 26, tw, cap);
+        cv.drawText("Name:", tx, top + side - 2, small);
         fill.setStyle(Paint.Style.STROKE);
-        fill.setStrokeWidth(1.3f);
-        fill.setColor(0xFF5A6390);
-        fill.setPathEffect(new DashPathEffect(new float[]{2.4f, 2.6f}, 0));
-        cv.drawPath(letters, fill);
-        fill.setPathEffect(null);
-        cv.drawText("Write your name:", tx, top + 156, small);
         fill.setStrokeWidth(1);
         fill.setColor(Ui.NAVY);
-        cv.drawLine(tx, top + 190, W - M, top + 190, fill);
+        cv.drawLine(tx + small.measureText("Name: ") + 4, top + side - 2, W - M, top + side - 2, fill);
         fill.setStyle(Paint.Style.FILL);
-        y = top + side + 10;
+        y = top + side + 14;
+        float left = H - BOTTOM - y;
+        if (left > 110) {                                // the rest of the page: room to draw
+            cv.drawText("Draw your favorite part of the story.", M, y + 12, small);
+            frame(M, y + 20, BODY, left - 24, 10, 0xFFC9CEE0, 1);
+            y = H - BOTTOM;
+        }
+    }
+
+    /** Handwriting lines: top, dashed middle and base line. */
+    private void writingLines(float x, float base, float w, float cap) {
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(.8f);
+        fill.setColor(0xFF9AA3C4);
+        cv.drawLine(x, base - cap, x + w, base - cap, fill);
+        cv.drawLine(x, base, x + w, base, fill);
+        fill.setPathEffect(new DashPathEffect(new float[]{3, 3}, 0));
+        cv.drawLine(x, base - cap / 2, x + w, base - cap / 2, fill);
+        fill.setPathEffect(null);
+        fill.setStyle(Paint.Style.FILL);
     }
 
     // ---------- the Treasure Road board game ----------
